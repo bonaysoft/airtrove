@@ -43,6 +43,35 @@ test('the chosen appearance is applied before the app runs, and follows the devi
   await expect.poll(() => background(page)).toBe(DARK_GROUND)
 })
 
+test('the status bar of an installed app opens in the colour of the page [spec: phone/status-bar-follows-page]', async ({
+  page,
+}) => {
+  const statusBar = () =>
+    page.evaluate(() => {
+      const shown = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')].find(
+        (meta) => matchMedia(meta.media).matches,
+      )
+      const probe = document.createElement('i')
+      probe.style.color = shown?.content ?? ''
+      return probe.style.color
+    })
+  await page.goto('/')
+  await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute('content', 'default')
+  for (const chosen of [null, 'light', 'dark']) {
+    await page.evaluate(
+      (theme) => (theme ? localStorage.setItem('theme', theme) : localStorage.removeItem('theme')),
+      chosen,
+    )
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await page.reload()
+      const expected = (chosen ?? colorScheme) === 'light' ? LIGHT_GROUND : DARK_GROUND
+      expect(await background(page), `${chosen} on a ${colorScheme} device`).toBe(expected)
+      expect(await statusBar(), `${chosen} on a ${colorScheme} device`).toBe(expected)
+    }
+  }
+})
+
 test('artwork regions keep their dark scrim and light text in the light appearance [spec: appearance/artwork-stays-dark]', async ({
   page,
 }) => {

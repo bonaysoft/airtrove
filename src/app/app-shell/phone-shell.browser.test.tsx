@@ -57,7 +57,8 @@ test('the top bar, the tabs and the end of a page stay clear of what the phone k
 
   const signOut = page.getByRole('button', { name: 'Sign out' })
   await expect.element(signOut).toBeVisible()
-  window.scrollTo(0, document.documentElement.scrollHeight)
+  const scroller = document.querySelector('[data-page-scroller]') as HTMLElement
+  scroller.scrollTop = scroller.scrollHeight
   await expect.poll(() => box(signOut.element()).bottom).toBeLessThanOrEqual(box(tabs.element()).top)
 })
 
@@ -91,4 +92,27 @@ test('a tablet held upright opens the whole sidebar over the page, and keeps it 
   await expect.element(page.getByRole('list', { name: 'Main navigation' })).toBeVisible()
   await expect.element(sidebar).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Open the sidebar' })).toBeNull()
+})
+
+test('only the page between the bars scrolls, and going back returns to its place [spec: phone/page-scrolls-inside]', async () => {
+  const { router } = renderRoutes(worker, '/settings')
+  const heading = page.getByRole('heading', { level: 1, name: 'Settings' })
+  await expect.element(page.getByRole('navigation', { name: 'Admin' })).toBeVisible()
+  const scroller = document.querySelector('[data-page-scroller]') as HTMLElement
+  const top = box(heading.element()).top
+  expect(document.documentElement.scrollHeight).toBe(844)
+  expect(getComputedStyle(document.documentElement).overscrollBehaviorY).toBe('none')
+  expect(box(scroller).bottom).toBe(box(page.getByRole('navigation', { name: 'Tab bar' }).element()).top)
+  expect(box(scroller).top).toBe(box(document.querySelector('header') as Element).bottom)
+
+  scroller.scrollTop = 200
+  await expect.poll(() => scroller.scrollTop).toBe(200)
+  expect(box(heading.element()).top).toBe(top)
+  await new Promise(requestAnimationFrame)
+  await router.navigate('/admin/storages')
+  await expect.element(page.getByRole('heading', { level: 1, name: 'Storages' })).toBeVisible()
+  expect(scroller.scrollTop).toBe(0)
+  await router.navigate(-1)
+  await expect.element(page.getByRole('navigation', { name: 'Admin' })).toBeVisible()
+  await expect.poll(() => scroller.scrollTop).toBe(200)
 })

@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { GlobalSearchTrigger } from '@/app/app-shell/global-search'
 import { PhoneBack } from '@/app/app-shell/phone-back'
 import { SidebarButton } from '@/app/app-shell/sidebar-drawer'
+import { TopBar } from '@/app/app-shell/top-bar'
 import { TopbarActions } from '@/app/app-shell/topbar-actions'
 import { cn } from '@/shared/lib/utils'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select'
@@ -20,25 +21,27 @@ export function PageHeader({
   back?: string
 }) {
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/85 pt-(--safe-top) backdrop-blur-xl backdrop-saturate-150">
-      <div className="mx-auto max-w-[1680px] px-4 sm:px-6 lg:px-8">
-        <div className="flex min-h-[68px] items-center gap-3 py-3">
-          <SidebarButton />
-          {back ? <PhoneBack to={back} /> : null}
-          <h1 className="truncate font-semibold text-2xl leading-none tracking-tight sm:text-[26px]">{title}</h1>
-          {meta}
-          <span className="flex-1" />
-          <GlobalSearchTrigger className="hidden w-[300px] md:inline-flex" />
-          <TopbarActions />
-        </div>
-        <GlobalSearchTrigger className="mb-3 h-11 w-full min-w-0 md:hidden" />
-        {toolbar ? (
-          <div className="x-scroller -mx-4 flex min-h-[50px] items-center gap-2 overflow-x-auto px-4 pb-3.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-            {toolbar}
+    <TopBar>
+      <header className="border-b bg-background pt-(--safe-top)">
+        <div className="mx-auto max-w-[1680px] px-4 sm:px-6 lg:px-8">
+          <div className="flex min-h-[68px] items-center gap-3 py-3">
+            <SidebarButton />
+            {back ? <PhoneBack to={back} /> : null}
+            <h1 className="truncate font-semibold text-2xl leading-none tracking-tight sm:text-[26px]">{title}</h1>
+            {meta}
+            <span className="flex-1" />
+            <GlobalSearchTrigger className="hidden w-[300px] md:inline-flex" />
+            <TopbarActions />
           </div>
-        ) : null}
-      </div>
-    </header>
+          <GlobalSearchTrigger className="mb-3 h-11 w-full min-w-0 md:hidden" />
+          {toolbar ? (
+            <div className="x-scroller -mx-4 flex min-h-[50px] items-center gap-2 overflow-x-auto px-4 pb-3.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+              {toolbar}
+            </div>
+          ) : null}
+        </div>
+      </header>
+    </TopBar>
   )
 }
 

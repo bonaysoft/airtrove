@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 import { GlobalSearchTrigger } from '@/app/app-shell/global-search'
 import { SidebarButton } from '@/app/app-shell/sidebar-drawer'
+import { TopBar } from '@/app/app-shell/top-bar'
 import { TopbarActions } from '@/app/app-shell/topbar-actions'
 import type { TopbarBackMode, TopbarOverride } from '@/app/app-shell/types'
 import { getRouteMedia, type RouteMedia } from '@/shared/lib/routes'
@@ -40,37 +41,39 @@ export function AppTopbar({ override }: { override: TopbarOverride | null }) {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/90 px-4 pt-[calc(0.75rem+var(--safe-top))] pb-3 backdrop-blur-xl sm:px-6 lg:px-8">
-      <div className="mx-auto flex max-w-[1680px] flex-col gap-3">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <SidebarButton />
-            {showBackButton ? (
-              <Button
-                type="button"
-                onClick={handleBack}
-                variant="outline"
-                size="icon-lg"
-                className="shrink-0 rounded-full"
-                aria-label={t('back')}
-              >
-                <ArrowLeft />
-              </Button>
-            ) : null}
-            <div className="min-w-0">
-              <h1 className="truncate font-semibold text-xl leading-none sm:text-2xl">{pageCopy.title}</h1>
-              <p className="mt-1 truncate text-muted-foreground text-sm">{pageCopy.subtitle}</p>
+    <TopBar>
+      <header className="border-b bg-background px-4 pt-[calc(0.75rem+var(--safe-top))] pb-3 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-[1680px] flex-col gap-3">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <SidebarButton />
+              {showBackButton ? (
+                <Button
+                  type="button"
+                  onClick={handleBack}
+                  variant="outline"
+                  size="icon-lg"
+                  className="shrink-0 rounded-full"
+                  aria-label={t('back')}
+                >
+                  <ArrowLeft />
+                </Button>
+              ) : null}
+              <div className="min-w-0">
+                <h1 className="truncate font-semibold text-xl leading-none sm:text-2xl">{pageCopy.title}</h1>
+                <p className="mt-1 truncate text-muted-foreground text-sm">{pageCopy.subtitle}</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {override?.pathname === location.pathname ? override.actions : null}
+              {!hideSearch ? <GlobalSearchTrigger className="hidden w-[300px] md:inline-flex" /> : null}
+              <TopbarActions />
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {override?.pathname === location.pathname ? override.actions : null}
-            {!hideSearch ? <GlobalSearchTrigger className="hidden w-[300px] md:inline-flex" /> : null}
-            <TopbarActions />
-          </div>
+          {!hideSearch ? <GlobalSearchTrigger className="h-11 w-full min-w-0 md:hidden" /> : null}
         </div>
-        {!hideSearch ? <GlobalSearchTrigger className="h-11 w-full min-w-0 md:hidden" /> : null}
-      </div>
-    </header>
+      </header>
+    </TopBar>
   )
 }
 

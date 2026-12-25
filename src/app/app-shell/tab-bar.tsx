@@ -11,7 +11,7 @@ export function TabBar() {
   return (
     <nav
       aria-label={t('tabBar')}
-      className="fixed inset-x-0 bottom-0 z-40 h-(--tab-bar) border-line border-t bg-ground/90 pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) backdrop-blur-xl"
+      className="fixed inset-x-0 bottom-0 z-40 h-(--tab-bar) border-line border-t bg-ground pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)"
     >
       <ul className="grid h-full grid-cols-4">
         {tabBarItems.map((item) => {

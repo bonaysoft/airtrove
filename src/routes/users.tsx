@@ -135,10 +135,7 @@ export function UsersPage() {
               </ul>
             )}
           </section>
-          <div
-            ref={detailRef}
-            className="min-w-0 scroll-mt-[calc(80px+var(--safe-top))] lg:sticky lg:top-[calc(80px+var(--safe-top))]"
-          >
+          <div ref={detailRef} className="min-w-0 scroll-mt-4 lg:sticky lg:top-4">
             {selectedId ? (
               <MemberPanel userId={selectedId} color={colors.get(selectedId)} onRemoved={() => select(null)} />
             ) : null}

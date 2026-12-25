@@ -24,6 +24,19 @@ Feature: Phone
     And choosing a place, or pressing beside the sidebar, closes it
     And turning the tablet sideways keeps the sidebar open beside the page
 
+  @phone/page-scrolls-inside @web
+  Scenario: Only the page scrolls, between bars that stay still
+    Given a member on a page longer than the screen
+    When they scroll it, or pull it past either end
+    Then only the content between the top bar and the tab bar moves
+    And opening another place starts at its top, and going back returns to where they were
+
+  @phone/status-bar-follows-page @e2e
+  Scenario: The status bar has the page's colour
+    Given a member with Airtrove on their home screen
+    When they open it, light or dark, whatever the device itself uses
+    Then the strip behind the clock and the battery has the colour of the page
+
   @phone/safe-areas @web
   Scenario: Nothing a member needs hides behind the parts of the screen the phone keeps
     Given a phone whose status bar, camera or home indicator covers the edges of the app

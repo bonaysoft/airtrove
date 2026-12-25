@@ -80,10 +80,7 @@ export function SettingsPage() {
     <>
       <AdminBar title={t('settings')} />
       <main className="grid w-full min-w-0 max-w-[1180px] gap-8 px-4 pt-5 pb-14 sm:px-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-12 lg:px-[56px]">
-        <nav
-          aria-label={t('settings')}
-          className="sticky top-[calc(84px+var(--safe-top))] flex flex-col gap-0.5 self-start max-lg:hidden"
-        >
+        <nav aria-label={t('settings')} className="sticky top-5 flex flex-col gap-0.5 self-start max-lg:hidden">
           {SECTIONS.map(({ id, labelKey, icon: Icon }) => (
             <a
               key={id}
@@ -138,7 +135,7 @@ function SettingsSection({
   children: ReactNode
 }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="mb-12 scroll-mt-[calc(84px+var(--safe-top))]">
+    <section id={id} aria-labelledby={`${id}-title`} className="mb-12 scroll-mt-5">
       <h2 id={`${id}-title`} className="font-bold text-[22px] text-ink">
         {title}
       </h2>

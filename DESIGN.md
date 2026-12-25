@@ -208,18 +208,19 @@ The light appearance follows Apple TV's: a neutral white ground with no warm cas
 
 ## Layout
 
-A fixed 232px rail on the left (solid `rail` beside the content: `ground` in the dark appearance, a light grey in the light one; items per the [navigation rail](#navigation-rail)), a floating top bar (back, search, the bell) with no background of its own, and the content column.
+A fixed 232px rail on the left (solid `rail` beside the content: `ground` in the dark appearance, a light grey in the light one; items per the [navigation rail](#navigation-rail)), a top bar (back, search, the bell) on plain `ground`, or floating with no background over a stage, and the content column.
 
 - **Stage:** a title page opens with a full-bleed backdrop at least 88vh tall. A left-and-bottom scrim keeps the info column legible. The info column (max 600px) sits bottom-left: logo art, metadata, status line, play row, version chips, synopsis, credits.
 - **Rails:** horizontal rows of posters (168px wide) and people (132px), snapping, below the stage. Section padding 56px on desktop, 16px on phones.
 - **Tablets (704 to 1023px, such as an iPad held upright):** the content takes the whole width. A sidebar button starts every top bar and slides the whole rail over the page, 280px wide.
 - **Phones (below 704px):** the rail becomes a bottom tab bar of the four content items, 56px tall above the home indicator. The member's avatar joins the bell in the top bar and opens Settings, whose first page lists everything else the rail holds.
-- **Safe areas:** the page runs under the status bar and the home indicator, and only its controls keep clear of them, through the `--safe-*` and `--tab-bar` variables in `globals.css`. Anything fixed to the bottom sits above `--tab-bar`.
+- **Scrolling:** the shell fills the screen and never moves. Only the page between the top bar and the tab bar scrolls and springs back. A page hands its top bar to the shell with `TopBar`; the floating controls over artwork stay in the page and scroll with it.
+- **Safe areas:** an installed app's status bar is a strip in the page's `ground`, and the page starts below it. Controls keep clear of the camera and the home indicator through the `--safe-*` and `--tab-bar` variables in `globals.css`. Anything fixed to the bottom sits above `--tab-bar`.
 - **Narrow title pages (≤860px):** the stage scrim becomes bottom-heavy. The synopsis clamps to two lines, credits hide, version chips scroll horizontally, and the play button takes the remaining width of its row.
 
 ## Elevation & Depth
 
-Depth comes from the artwork and the scrim, not from cards. Posters cast a soft, offset shadow (`0 12px 28px rgba(0,0,0,.45)`) and lift 4px on hover. The play button glows faintly in its own colour. Floating chrome (top bar, the bell and its panel, search) uses a 12–24px backdrop blur over the artwork. That blur is functional, because it keeps controls legible over moving imagery. Nothing else blurs.
+Depth comes from the artwork and the scrim, not from cards. Posters cast a soft, offset shadow (`0 12px 28px rgba(0,0,0,.45)`) and lift 4px on hover. The play button glows faintly in its own colour. Chrome that floats over artwork (a stage's back button, search and bell) uses a 12–24px backdrop blur over the artwork. That blur is functional, because it keeps controls legible over moving imagery. Nothing else blurs.
 
 **The No-Card Rule.** Content is never boxed into cards on member surfaces. Sections are a heading and a rail.
 

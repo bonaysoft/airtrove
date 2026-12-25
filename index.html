@@ -11,19 +11,24 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Airtrove" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#0c0b0a" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <!-- Apply the appearance before the first frame (src/shared/lib/theme.ts owns the key and the rules). -->
     <script>
       ;(() => {
         let theme = 'dark'
+        let chosen = false
         try {
           const stored = localStorage.getItem('theme')
-          if (stored === 'light' || stored === 'dark') theme = stored
+          chosen = stored === 'light' || stored === 'dark'
+          if (chosen) theme = stored
           else if (matchMedia('(prefers-color-scheme: light)').matches) theme = 'light'
         } catch {}
         document.documentElement.dataset.theme = theme
+        if (chosen)
+          for (const meta of document.querySelectorAll('meta[name="theme-color"]'))
+            meta.content = theme === 'light' ? '#ffffff' : '#0c0b0a'
       })()
     </script>
   </head>
