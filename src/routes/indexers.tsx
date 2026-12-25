@@ -349,11 +349,11 @@ function IndexerRow({
   const lastFailure = activity?.checks.filter((check) => !check.ok).at(-1)
   return (
     <section aria-label={formatIndexerKind(item.kind)} className="rounded-[14px] bg-glass px-5 py-[18px]">
-      <div className="flex items-center gap-3.5">
+      <div className="flex flex-wrap items-center gap-3.5 sm:flex-nowrap">
         <span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-glass-hover text-ink-2">
           <Icon className="size-[18px]" aria-hidden="true" />
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <b className="flex items-center gap-1.5 font-semibold text-[15px] text-ink">
             {item.kind === 'anynab' && item.description ? item.description : formatIndexerKind(item.kind)}
           </b>
@@ -363,12 +363,17 @@ function IndexerRow({
               .join(' · ')}
           </small>
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-3">
-          <span className={cn('inline-flex items-center gap-[7px] text-[13px] text-ink-2', failing && 'text-danger')}>
+        <div className="flex w-full shrink-0 items-center gap-3 sm:w-auto">
+          <span
+            className={cn(
+              'mr-auto inline-flex min-w-0 items-center gap-[7px] text-[13px] text-ink-2',
+              failing && 'text-danger',
+            )}
+          >
             <i
               aria-hidden="true"
               className={cn(
-                'size-2 rounded-full',
+                'size-2 shrink-0 rounded-full',
                 item.healthStatus === 'online' ? 'bg-ready' : failing ? 'bg-danger' : 'bg-ink-3',
               )}
             />

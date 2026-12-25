@@ -28,7 +28,7 @@ Feature: Phone
   Scenario: Only the page scrolls, between bars that stay still
     Given a member on a page longer than the screen
     When they scroll it, or pull it past either end
-    Then only the content between the top bar and the tab bar moves
+    Then only the content between the top bar and the tab bar moves, and never sideways
     And opening another place starts at its top, and going back returns to where they were
 
   @phone/status-bar-follows-page @e2e

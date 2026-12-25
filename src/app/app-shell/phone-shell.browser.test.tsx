@@ -1,3 +1,5 @@
+import type { IndexerActivity, IndexerSummary } from '@shared/types/acquisition'
+import type { RequestSummary } from '@shared/types/requests'
 import { screen } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -115,4 +117,91 @@ test('only the page between the bars scrolls, and going back returns to its plac
   await router.navigate(-1)
   await expect.element(page.getByRole('navigation', { name: 'Admin' })).toBeVisible()
   await expect.poll(() => scroller.scrollTop).toBe(200)
+})
+
+const longRequest: RequestSummary = {
+  id: 'req-1',
+  mediaKey: 'tmdb:movie:872585',
+  kind: 'movie',
+  seasonNumber: null,
+  bookFormat: null,
+  subscriptionId: null,
+  title: 'The Assassination of Jesse James by the Coward Robert Ford',
+  year: '2007',
+  imageUrl: null,
+  status: 'approved',
+  stage: 'downloading',
+  rejectionReason: null,
+  requester: { id: 'user-1', name: 'Test User' },
+  download: { id: 'dl-1', status: 'running', downloadedBytes: 62, totalBytes: 100 },
+  fulfilmentMessage: null,
+  fulfilmentDetail: null,
+  nextSearchAt: null,
+  nextAirDate: null,
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+}
+
+function expectNothingSideways() {
+  const scroller = document.querySelector('[data-page-scroller]') as HTMLElement
+  expect(scroller.scrollWidth).toBe(scroller.clientWidth)
+  expect(getComputedStyle(scroller).overflowX).toBe('hidden')
+}
+
+test('requests with long titles leave the home page nowhere to go sideways [spec: phone/page-scrolls-inside]', async () => {
+  await page.viewport(375, 812)
+  worker.use(
+    http.get('/api/continue-watching', () => HttpResponse.json({ items: [] })),
+    http.get('/api/recent-library-titles', () => HttpResponse.json({ items: [] })),
+    http.get('/api/collections/smart-top-rated', () => HttpResponse.json({ title: 'Not found.' }, { status: 404 })),
+    http.get('/api/charts/:chart/entries', () =>
+      HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 } }),
+    ),
+    http.get('/api/requests', () =>
+      HttpResponse.json({
+        items: [longRequest],
+        pagination: { page: 1, pageSize: 30, totalItems: 1, totalPages: 1 },
+      }),
+    ),
+  )
+  renderRoutes(worker, '/')
+  const requests = page.getByRole('region', { name: 'My requests' })
+  await expect.element(requests).toBeVisible()
+  expect(box(requests.getByRole('listitem').element()).right).toBe(375 - 16)
+  expectNothingSideways()
+})
+
+test('an indexer keeps its state and its controls on the screen of a phone [spec: phone/page-scrolls-inside]', async () => {
+  await page.viewport(375, 812)
+  const indexer: IndexerSummary = {
+    id: 'knaben-1',
+    description: 'Knaben public torrent search',
+    kind: 'knaben',
+    endpoint: 'https://api.knaben.org/v1',
+    enabled: true,
+    builtIn: false,
+    healthStatus: 'online',
+    healthMessage: null,
+    healthCheckedAt: null,
+    priority: 1,
+    serves: ['movie'],
+    createdAt: '2026-06-01T00:00:00.000Z',
+    updatedAt: '2026-06-01T00:00:00.000Z',
+  }
+  const activity: IndexerActivity = {
+    indexerId: indexer.id,
+    checks: [],
+    averageLatencyMs: 439,
+    failingSince: null,
+    requestsFoundThisWeek: 0,
+    averageResults: null,
+  }
+  worker.use(
+    http.get('/api/indexers', () => HttpResponse.json({ items: [indexer] })),
+    http.get('/api/indexer-activity', () => HttpResponse.json({ items: [activity] })),
+    http.get('/api/edition', () => HttpResponse.json({ edition: 'community', usage: [] })),
+  )
+  renderRoutes(worker, '/admin/indexers')
+  await expect.element(page.getByText('439 ms average')).toBeVisible()
+  expectNothingSideways()
 })
