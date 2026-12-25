@@ -5,6 +5,7 @@ Airtrove's own interaction rules. Every page follows them. The visual system is 
 ## Structure
 
 - The sidebar holds content first, then **Mine**, then **Admin**, which only administrators see. The [navigation scenarios](spec/features/navigation.feature) define the menu order. Settings opens from the user at the bottom of the sidebar.
+- On a phone, a tab bar at the bottom holds the content items and nothing else. The avatar in the top bar opens Settings, a menu of the member's own pages, each part of the settings and the Admin pages; a page opened from it has a back button. A new place goes into that menu, not into the tab bar.
 - Each content kind has the same three tabs in the top bar: **Library** (what is in the drive), **Discover** (the catalogue), **Saved** (want to watch / watched, liked, and what the member follows). Admin pages with more than one view use tabs in the top bar the same way.
 - Search is the ⌘K palette, reachable from every page. The bell in the top bar opens the member's inbox, where every notification that concerns them arrives; how a download is going is read on My requests, not in the top bar.
 - A search for releases runs in its own dialog, shows its progress and results there, and ends when the dialog closes.
@@ -19,6 +20,7 @@ Airtrove's own interaction rules. Every page follows them. The visual system is 
 - Follow (关注 for an artist or author, 追更 for a series) is the only action of an artist or author page, and sits beside Request on a series. On an artist, author or series it opens a choice between being told of new works, the default, and requesting them, with how far back and, for an author, which formats.
 - Several files of one title are versions; identical copies in different storages are one version with several locations, chosen by the system.
 - The web player's keyboard shortcuts work anywhere in the window while it is open, not only when the video has focus.
+- On a phone the web player opens sideways, even when the phone's rotation is locked, and one button turns it upright and back.
 
 ## Cards and lists
 

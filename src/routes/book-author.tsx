@@ -44,7 +44,7 @@ export function BookAuthorPage() {
     return (
       <>
         <TopBar />
-        <div className="pt-16">
+        <div className="pt-[calc(4rem+var(--safe-top))]">
           <EmptyList>{mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}</EmptyList>
         </div>
       </>
@@ -65,7 +65,7 @@ export function BookAuthorPage() {
   return (
     <div className="relative">
       <TopBar />
-      <div className="relative isolate grid grid-cols-1 items-end gap-6 px-4 pt-20 pb-8 sm:grid-cols-[200px_1fr] sm:gap-10 sm:px-[56px] sm:pt-[100px] sm:pb-10 lg:grid-cols-[240px_1fr]">
+      <div className="relative isolate grid grid-cols-1 items-end gap-6 px-4 pt-[calc(5rem+var(--safe-top))] pb-8 sm:grid-cols-[200px_1fr] sm:gap-10 sm:px-[56px] sm:pt-[calc(100px+var(--safe-top))] sm:pb-10 lg:grid-cols-[240px_1fr]">
         {author.photoUrl ? (
           <div
             aria-hidden="true"
@@ -258,7 +258,7 @@ function AuthorSkeleton() {
   return (
     <div className="relative">
       <TopBar />
-      <div className="grid grid-cols-1 items-end gap-6 px-4 pt-20 pb-6 sm:grid-cols-[200px_1fr] sm:gap-10 sm:px-[56px] sm:pt-[100px] lg:grid-cols-[240px_1fr]">
+      <div className="grid grid-cols-1 items-end gap-6 px-4 pt-[calc(5rem+var(--safe-top))] pb-6 sm:grid-cols-[200px_1fr] sm:gap-10 sm:px-[56px] sm:pt-[calc(100px+var(--safe-top))] lg:grid-cols-[240px_1fr]">
         <Skeleton className="mx-auto aspect-[3/4] w-[180px] rounded-xl bg-glass sm:mx-0 sm:w-[200px] lg:w-[240px]" />
         <div>
           <Skeleton className="h-4 w-16 bg-glass" />

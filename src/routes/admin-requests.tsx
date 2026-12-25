@@ -62,6 +62,7 @@ export function AdminRequestsPage() {
     <>
       <PageHeader
         title={t('navAdminRequests')}
+        back="/settings"
         toolbar={
           <SegmentedControl
             label={t('requestsTabs')}

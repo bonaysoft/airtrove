@@ -212,7 +212,9 @@ A fixed 232px rail on the left (solid `rail` beside the content: `ground` in the
 
 - **Stage:** a title page opens with a full-bleed backdrop at least 88vh tall. A left-and-bottom scrim keeps the info column legible. The info column (max 600px) sits bottom-left: logo art, metadata, status line, play row, version chips, synopsis, credits.
 - **Rails:** horizontal rows of posters (168px wide) and people (132px), snapping, below the stage. Section padding 56px on desktop, 16px on phones.
-- **Phones (≤860px):** the rail becomes a bottom tab bar of the content items. The stage scrim becomes bottom-heavy. The synopsis clamps to two lines, credits hide, version chips scroll horizontally, and the play button takes the remaining width of its row.
+- **Below 1024px:** the rail becomes a bottom tab bar of the four content items, 56px tall above the home indicator. The member's avatar joins the bell in the top bar and opens Settings, whose first page lists everything else the rail holds.
+- **Safe areas:** the page runs under the status bar and the home indicator, and only its controls keep clear of them, through the `--safe-*` and `--tab-bar` variables in `globals.css`. Anything fixed to the bottom sits above `--tab-bar`.
+- **Phones (≤860px):** The stage scrim becomes bottom-heavy. The synopsis clamps to two lines, credits hide, version chips scroll horizontally, and the play button takes the remaining width of its row.
 
 ## Elevation & Depth
 
@@ -233,7 +235,7 @@ Soft, consistent corners. Controls and chips 8–12px, posters and portraits 10p
 - **Version chips** below the row, only when the film is playable: source · quality · size, audio, subtitles.
 
 ### Players
-- **Full-screen player:** Airtrove's own controls over the video, in the dark values of the Artwork Stays Dark Rule.
+- **Full-screen player:** Airtrove's own controls over the video, in the dark values of the Artwork Stays Dark Rule. Its controls measure the player (container units), not the window, because a phone held upright shows it turned sideways.
 - **Download preview:** the packaged Video.js skin, coloured with the brand tokens, not the browser's native controls, which differ in every browser.
 
 ### Poster

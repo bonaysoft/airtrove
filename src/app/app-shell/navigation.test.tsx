@@ -1,7 +1,7 @@
 import type { InboxMessage } from '@shared/types/notifications'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { openLive, server } from '@/test/msw'
 import { renderApp } from '@/test/render-app'
 import { isNavigationItemActive, navigationGroups } from './navigation'
@@ -21,6 +21,18 @@ const adminItems = [
   'Site',
 ]
 
+function onPhone() {
+  return vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query: string) =>
+      ({
+        matches: query === '(width < 64rem)',
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  )
+}
+
 describe('app navigation', () => {
   it('lists content first and shows the Admin group only to administrators, on desktop and phone [spec: auth/admin-pages-hidden]', async () => {
     for (const role of ['admin', 'user'] as const) {
@@ -36,12 +48,23 @@ describe('app navigation', () => {
       expect(menuItems(desktopMenu)).toEqual(expected.items)
       expect(activeItems(desktopMenu)).toEqual(['Books'])
 
-      fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
-      const drawer = await screen.findByRole('dialog')
-      const phoneMenu = within(drawer).getByRole('list', { name: 'Main navigation' })
-      expect(menuGroups(phoneMenu)).toEqual(expected.groups)
-      expect(menuItems(phoneMenu)).toEqual(expected.items)
       view.unmount()
+
+      const phone = onPhone()
+      const phoneView = renderApp('/settings', { role })
+      const tabs = within(await screen.findByRole('navigation', { name: 'Tab bar' })).getAllByRole('link')
+      expect(tabs.map((tab) => tab.textContent)).toEqual(contentItems)
+      const mine = within(screen.getByRole('navigation', { name: 'Mine' })).getAllByRole('link')
+      expect(mine.map((link) => link.textContent)).toEqual(mineItems)
+      const admin = screen.queryByRole('navigation', { name: 'Admin' })
+      expect(
+        admin &&
+          within(admin)
+            .getAllByRole('link')
+            .map((link) => link.textContent),
+      ).toEqual(role === 'admin' ? adminItems : null)
+      phoneView.unmount()
+      phone.mockRestore()
     }
 
     const { router } = renderApp('/requests', { role: 'admin' })

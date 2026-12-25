@@ -120,7 +120,7 @@ export function MovieTitlePage() {
   if (!valid || (!media && !details.isLoading)) {
     const filmMatches = availability.data?.filmMatches
     return (
-      <div className="relative grid min-h-[60vh] place-items-center px-4 pt-16 text-ink-2">
+      <div className="relative grid min-h-[60vh] place-items-center px-4 pt-[calc(4rem+var(--safe-top))] text-ink-2">
         <TopBar />
         <div className="flex flex-col items-center gap-3">
           <span>{mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}</span>
@@ -170,7 +170,7 @@ export function TopBar() {
   const navigate = useNavigate()
   const { t } = useTranslation()
   return (
-    <header className="absolute inset-x-0 top-0 z-20 flex h-16 items-center gap-3 px-4 sm:px-8">
+    <header className="absolute inset-x-0 top-0 z-20 flex h-bar items-center gap-3 px-4 sm:px-8">
       <button
         type="button"
         onClick={() => navigate(-1)}
@@ -213,7 +213,7 @@ function TitleStage({
   return (
     <section
       data-theme="dark"
-      className="relative isolate flex min-h-[80vh] items-end overflow-x-clip bg-ground px-4 pb-8 sm:min-h-[88vh] sm:px-[56px] sm:pb-[56px]"
+      className="relative isolate flex min-h-[80vh] items-end overflow-x-clip bg-ground px-4 pt-[calc(5rem+var(--safe-top))] pb-8 sm:min-h-[88vh] sm:px-[56px] sm:pb-[56px]"
     >
       {media.backdropUrl ? (
         <div

@@ -71,7 +71,7 @@ function BookReader({ mediaKey: key }: { mediaKey: string }) {
   const title = details?.book.title ?? ''
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-ground text-ink">
+    <div className="fixed inset-0 z-50 flex flex-col bg-ground pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) text-ink">
       <header className="flex h-14 shrink-0 items-center gap-3 border-line border-b px-3 sm:px-5">
         <Link
           to={bookPath(key)}

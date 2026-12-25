@@ -35,7 +35,7 @@ for (const screen of SCREENS) {
   }) => {
     await page.setViewportSize({ width: screen.width, height: screen.height })
 
-    await page.goto('/settings')
+    await page.goto('/settings#players')
     await expect(page.getByRole('textbox', { name: 'Server address' })).toBeVisible()
     expect(await smallFields(page), 'fields on Settings').toEqual([])
 

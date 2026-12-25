@@ -2,9 +2,9 @@ import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import { isNavigationItemActive, visibleNavigationGroups } from '@/app/app-shell/navigation'
+import { PendingRequestsBadge } from '@/app/app-shell/pending-requests-badge'
 import { UserPanel } from '@/app/app-shell/user-panel'
 import { useAuth } from '@/app/providers/auth'
-import { usePendingRequestCount } from '@/shared/lib/hooks/use-request-queries'
 import { cn } from '@/shared/lib/utils'
 
 export function AppSidebar() {
@@ -23,14 +23,12 @@ export function AppSidebar() {
   )
 }
 
-export function SidebarMenuScroller({
-  as: Wrapper = 'div',
+function SidebarMenuScroller({
   className,
   scrollerClassName,
   fadeClassName,
   children,
 }: {
-  as?: 'div' | 'nav'
   className?: string
   scrollerClassName?: string
   fadeClassName: string
@@ -57,7 +55,7 @@ export function SidebarMenuScroller({
   }, [])
 
   return (
-    <Wrapper className={cn('relative flex min-h-0 flex-1 flex-col', className)}>
+    <div className={cn('relative flex min-h-0 flex-1 flex-col', className)}>
       <div
         ref={scrollerRef}
         data-sidebar-scroller=""
@@ -74,7 +72,7 @@ export function SidebarMenuScroller({
           moreBelow ? 'opacity-100' : 'opacity-0',
         )}
       />
-    </Wrapper>
+    </div>
   )
 }
 
@@ -96,24 +94,19 @@ export function BrandMark({ className }: { className?: string }) {
   )
 }
 
-export function AppBrand({ onNavigate }: { onNavigate?: () => void }) {
+function AppBrand() {
   return (
-    <Link
-      to="/"
-      className="flex items-center gap-2.5 font-bold text-[19px] text-ink tracking-[-0.01em]"
-      onClick={onNavigate}
-    >
+    <Link to="/" className="flex items-center gap-2.5 font-bold text-[19px] text-ink tracking-[-0.01em]">
       <BrandMark />
       Airtrove
     </Link>
   )
 }
 
-export function AppNavigationMenu({ onNavigate }: { onNavigate?: () => void }) {
+function AppNavigationMenu() {
   const { t } = useTranslation()
   const { isAdmin } = useAuth()
   const location = useLocation()
-  const pendingRequests = usePendingRequestCount(isAdmin)
 
   return (
     <ul aria-label={t('mainNavigation')} className="flex flex-col gap-0.5">
@@ -133,7 +126,6 @@ export function AppNavigationMenu({ onNavigate }: { onNavigate?: () => void }) {
               <li key={item.to}>
                 <Link
                   to={item.to}
-                  onClick={onNavigate}
                   data-active={active ? '' : undefined}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
@@ -144,12 +136,7 @@ export function AppNavigationMenu({ onNavigate }: { onNavigate?: () => void }) {
                 >
                   <Icon className={cn('shrink-0', small ? 'size-[17px]' : 'size-5')} strokeWidth={1.8} />
                   <span>{label}</span>
-                  {item.badge === 'pendingRequests' && pendingRequests ? (
-                    <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 font-bold text-[12px] text-ground tabular-nums">
-                      <span aria-hidden="true">{pendingRequests}</span>
-                      <span className="sr-only">{t('requestsPendingBadge', { count: pendingRequests })}</span>
-                    </span>
-                  ) : null}
+                  {item.badge === 'pendingRequests' ? <PendingRequestsBadge /> : null}
                 </Link>
               </li>
             )

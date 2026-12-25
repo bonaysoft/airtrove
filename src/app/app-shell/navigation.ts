@@ -105,3 +105,7 @@ export function isNavigationItemActive(
   const params = new URLSearchParams(location.search ?? '')
   return params.get(item.matchSearch.key) === item.matchSearch.value
 }
+
+export const tabBarItems: NavigationItem[] = navigationGroups
+  .filter((group) => group.id === 'content')
+  .flatMap((group) => group.items)

@@ -113,7 +113,7 @@ export function SeriesTitlePage() {
   if (!valid || (!media && !details.isLoading)) {
     const filmMatches = availability.data?.filmMatches
     return (
-      <div className="relative grid min-h-[60vh] place-items-center px-4 pt-16 text-ink-2">
+      <div className="relative grid min-h-[60vh] place-items-center px-4 pt-[calc(4rem+var(--safe-top))] text-ink-2">
         <TopBar />
         <div className="flex flex-col items-center gap-3">
           <span>{mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}</span>
@@ -202,7 +202,7 @@ function SeriesStage({
   return (
     <section
       data-theme="dark"
-      className="relative isolate flex min-h-[72vh] items-end bg-ground px-4 pb-8 text-ink sm:min-h-[78vh] sm:px-[56px] sm:pb-12"
+      className="relative isolate flex min-h-[72vh] items-end bg-ground px-4 pt-[calc(5rem+var(--safe-top))] pb-8 text-ink sm:min-h-[78vh] sm:px-[56px] sm:pb-12"
     >
       {media.backdropUrl ? (
         <div

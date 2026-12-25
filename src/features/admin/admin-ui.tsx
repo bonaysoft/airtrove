@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { GlobalSearchTrigger } from '@/app/app-shell/global-search'
+import { PhoneBack } from '@/app/app-shell/phone-back'
 import { TopbarActions } from '@/app/app-shell/topbar-actions'
 import { dateLocale } from '@/features/requests/request-status'
 import { cn } from '@/shared/lib/utils'
@@ -13,10 +14,23 @@ dayjs.extend(relativeTime)
 
 type Translate = (key: string, options?: Record<string, unknown>) => string
 
-export function AdminBar({ title, tabs, mark }: { title: string; tabs?: AdminTab[]; mark?: ReactNode }) {
+export function AdminBar({
+  title,
+  tabs,
+  mark,
+  back = '/settings',
+}: {
+  title: string
+  tabs?: AdminTab[]
+  mark?: ReactNode
+  back?: string | null
+}) {
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-line border-b bg-[linear-gradient(180deg,color-mix(in_srgb,var(--ground)_95%,transparent),color-mix(in_srgb,var(--ground)_75%,transparent))] px-4 backdrop-blur-[16px] sm:gap-7 sm:px-8">
-      <h1 className="min-w-0 truncate font-bold text-[22px] text-ink tracking-[-0.01em]">{title}</h1>
+    <header className="sticky top-0 z-30 flex h-bar items-center gap-3 border-line border-b bg-[linear-gradient(180deg,color-mix(in_srgb,var(--ground)_95%,transparent),color-mix(in_srgb,var(--ground)_75%,transparent))] px-4 backdrop-blur-[16px] sm:gap-7 sm:px-8">
+      {back ? <PhoneBack to={back} /> : null}
+      <h1 className={cn('min-w-0 truncate font-bold text-[22px] text-ink tracking-[-0.01em]', tabs && 'shrink-0')}>
+        {title}
+      </h1>
       {mark}
       {tabs ? <AdminTabs label={title} tabs={tabs} /> : null}
       <span className="flex-1 max-md:hidden" />

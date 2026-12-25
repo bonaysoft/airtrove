@@ -1,12 +1,12 @@
 import { LogOut, Settings, ShieldCheck, SlidersHorizontal, SunMoon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
+import { UserAvatar } from '@/app/app-shell/user-avatar'
 import { getTmdbLanguage, supportedLanguages } from '@/app/i18n'
 import { isAdminUser, useAuth } from '@/app/providers/auth'
 import { useInterfaceLanguageChoice } from '@/shared/lib/hooks/use-interface-language'
 import { signOut } from '@/shared/lib/identity'
 import { type ThemePreference, useThemePreference } from '@/shared/lib/theme'
-import { Avatar, AvatarFallback } from '@/shared/ui/avatar'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,7 +27,7 @@ const THEME_CHOICES = [
   { value: 'dark', label: 'appearanceDark' },
 ] as const satisfies readonly { value: ThemePreference; label: string }[]
 
-export function UserPanel({ placement = 'sidebar' }: { placement?: 'sidebar' | 'mobile-menu' }) {
+export function UserPanel() {
   const navigate = useNavigate()
   const { i18n, t } = useTranslation()
   const { user } = useAuth()
@@ -46,19 +46,6 @@ export function UserPanel({ placement = 'sidebar' }: { placement?: 'sidebar' | '
     window.location.assign('/login')
   }
 
-  const initials =
-    user.name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join('')
-      .slice(0, 2) ||
-    user.email?.[0]?.toUpperCase() ||
-    'U'
-
-  const isMobileMenu = placement === 'mobile-menu'
-
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -69,20 +56,11 @@ export function UserPanel({ placement = 'sidebar' }: { placement?: 'sidebar' | '
           />
         }
       >
-        <Avatar className="size-[30px] rounded-full">
-          <AvatarFallback className="rounded-full bg-glass-hover font-bold text-[13px] text-ink">
-            {initials}
-          </AvatarFallback>
-        </Avatar>
+        <UserAvatar className="size-[30px] text-[13px]" />
         <span className="min-w-0 flex-1 truncate font-semibold text-[14px]">{user.name}</span>
         <Settings className="size-[17px] shrink-0 text-ink-3" strokeWidth={1.8} aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        side={isMobileMenu ? 'top' : 'right'}
-        align={isMobileMenu ? 'start' : 'end'}
-        sideOffset={8}
-        className="w-56 max-w-[calc(100vw-2rem)]"
-      >
+      <DropdownMenuContent side="right" align="end" sideOffset={8} className="w-56 max-w-[calc(100vw-2rem)]">
         <DropdownMenuGroup>
           <DropdownMenuLabel>{user.email ?? user.name}</DropdownMenuLabel>
           <DropdownMenuItem>
@@ -100,7 +78,7 @@ export function UserPanel({ placement = 'sidebar' }: { placement?: 'sidebar' | '
               <span>{t('language')}</span>
               <span className="ml-auto text-muted-foreground text-xs">{currentLanguageLabel}</span>
             </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent side={isMobileMenu ? 'top' : 'right'} align={isMobileMenu ? 'start' : 'start'}>
+            <DropdownMenuSubContent side="right" align="start">
               <DropdownMenuRadioGroup
                 value={currentLanguage}
                 onValueChange={(value) => chooseLanguage(value as (typeof supportedLanguages)[number]['value'])}
@@ -119,7 +97,7 @@ export function UserPanel({ placement = 'sidebar' }: { placement?: 'sidebar' | '
               <span>{t('appearanceTitle')}</span>
               <span className="ml-auto text-muted-foreground text-xs">{currentThemeLabel}</span>
             </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent side={isMobileMenu ? 'top' : 'right'} align="start">
+            <DropdownMenuSubContent side="right" align="start">
               <DropdownMenuRadioGroup
                 value={themePreference}
                 onValueChange={(value) => setThemePreference(value as ThemePreference)}

@@ -1,11 +1,24 @@
 import type { CreatedAppPassword } from '@shared/types/identity'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Copy, Download, KeyRound, Link2, LoaderCircle, Play, Plus, Tv, UserRound } from 'lucide-react'
+import {
+  Bell,
+  Copy,
+  Download,
+  KeyRound,
+  Link2,
+  LoaderCircle,
+  type LucideIcon,
+  Play,
+  Plus,
+  Tv,
+  UserRound,
+} from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router'
 import { toast } from 'sonner'
+import { PhoneMenu } from '@/app/app-shell/phone-menu'
 import { useAuth } from '@/app/providers/auth'
 import { AccountSettings, Row, SettingsCard, settingsButtonClassName } from '@/features/account/account-settings'
 import { AdminBar, fromNow } from '@/features/admin/admin-ui'
@@ -20,6 +33,7 @@ import {
   pagedItems,
   resetStremioAddonToken,
 } from '@/shared/api'
+import { usePhoneLayout } from '@/shared/lib/hooks/use-media-query'
 import { usePlayerPreferences, useSetDefaultPlayer } from '@/shared/lib/hooks/use-playback-queries'
 import { desktopContext } from '@/shared/lib/jellyfin-desktop'
 import { PLAYER_NAMES, PLAYERS } from '@/shared/lib/players'
@@ -40,7 +54,7 @@ import { LoadMore } from '@/shared/ui/load-more'
 
 type SettingsSectionId = 'players' | 'imports' | 'notify' | 'me'
 
-const SECTIONS: Array<{ id: SettingsSectionId; labelKey: string; icon: typeof Tv }> = [
+const SECTIONS: Array<{ id: SettingsSectionId; labelKey: string; icon: LucideIcon }> = [
   { id: 'players', labelKey: 'settingsPlayers', icon: Tv },
   { id: 'imports', labelKey: 'settingsImports', icon: Download },
   { id: 'notify', labelKey: 'notifyTitle', icon: Bell },
@@ -50,15 +64,23 @@ const SECTIONS: Array<{ id: SettingsSectionId; labelKey: string; icon: typeof Tv
 export function SettingsPage() {
   const { t } = useTranslation()
   const { hash } = useLocation()
-  const current = SECTIONS.find((section) => `#${section.id}` === hash)?.id ?? 'players'
+  const phone = usePhoneLayout()
+  const opened = SECTIONS.find((section) => `#${section.id}` === hash)?.id ?? null
+  const current = opened ?? 'players'
+  if (phone && !opened) {
+    return (
+      <>
+        <AdminBar title={t('settings')} back={null} />
+        <PhoneMenu settings={SECTIONS.map(({ id, labelKey, icon }) => ({ to: `/settings#${id}`, labelKey, icon }))} />
+      </>
+    )
+  }
+  const shows = (id: SettingsSectionId) => !phone || id === opened
   return (
     <>
       <AdminBar title={t('settings')} />
       <main className="grid w-full min-w-0 max-w-[1180px] gap-8 px-4 pt-5 pb-14 sm:px-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-12 lg:px-[56px]">
-        <nav
-          aria-label={t('settings')}
-          className="x-scroller -mx-4 flex gap-0.5 overflow-x-auto px-4 lg:sticky lg:top-[84px] lg:mx-0 lg:flex-col lg:self-start lg:overflow-visible lg:px-0"
-        >
+        <nav aria-label={t('settings')} className="sticky top-[84px] flex flex-col gap-0.5 self-start max-lg:hidden">
           {SECTIONS.map(({ id, labelKey, icon: Icon }) => (
             <a
               key={id}
@@ -75,18 +97,26 @@ export function SettingsPage() {
           ))}
         </nav>
         <div className="min-w-0">
-          <SettingsSection id="players" title={t('settingsPlayers')} description={t('settingsPlayersDescription')}>
-            <PlayerSettings />
-          </SettingsSection>
-          <SettingsSection id="imports" title={t('settingsImports')} description={t('settingsImportsDescription')}>
-            <ImportSettings />
-          </SettingsSection>
-          <SettingsSection id="notify" title={t('notifyTitle')} description={t('notifyMemberLead')}>
-            <NotificationSettings />
-          </SettingsSection>
-          <SettingsSection id="me" title={t('accountTitle')}>
-            <AccountSettings />
-          </SettingsSection>
+          {shows('players') ? (
+            <SettingsSection id="players" title={t('settingsPlayers')} description={t('settingsPlayersDescription')}>
+              <PlayerSettings />
+            </SettingsSection>
+          ) : null}
+          {shows('imports') ? (
+            <SettingsSection id="imports" title={t('settingsImports')} description={t('settingsImportsDescription')}>
+              <ImportSettings />
+            </SettingsSection>
+          ) : null}
+          {shows('notify') ? (
+            <SettingsSection id="notify" title={t('notifyTitle')} description={t('notifyMemberLead')}>
+              <NotificationSettings />
+            </SettingsSection>
+          ) : null}
+          {shows('me') ? (
+            <SettingsSection id="me" title={t('accountTitle')}>
+              <AccountSettings />
+            </SettingsSection>
+          ) : null}
         </div>
       </main>
     </>

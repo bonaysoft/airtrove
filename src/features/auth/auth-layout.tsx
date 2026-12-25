@@ -14,7 +14,7 @@ export function AuthLayout({ title, lead, children }: { title: string; lead?: Re
   return (
     <div data-theme="dark" className="relative min-h-dvh overflow-hidden bg-ground text-ink">
       <SignInBackdrops />
-      <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 px-4 py-6 sm:px-12 sm:py-10">
+      <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 px-4 pt-[calc(1.5rem+var(--safe-top))] pb-6 sm:px-12 sm:pt-[calc(2.5rem+var(--safe-top))] sm:pb-10">
         <div className="flex items-center gap-3 font-bold text-[22px] tracking-[-0.01em] [text-shadow:0_2px_20px_color-mix(in_srgb,var(--shade)_50%,transparent)]">
           <BrandMark className="size-[34px]" />
           Airtrove
@@ -92,7 +92,7 @@ function SignInBackdrops() {
       />
       {shown ? (
         <>
-          <div className="absolute bottom-6 left-4 z-10 flex items-center gap-2.5 text-[13px] text-ink/70 [text-shadow:0_2px_12px_color-mix(in_srgb,var(--shade)_60%,transparent)] sm:bottom-11 sm:left-12">
+          <div className="absolute bottom-[calc(1.5rem+var(--safe-bottom))] left-4 z-10 flex items-center gap-2.5 text-[13px] text-ink/70 [text-shadow:0_2px_12px_color-mix(in_srgb,var(--shade)_60%,transparent)] sm:bottom-11 sm:left-12">
             <span>{t('authTrendingNow')}</span>
             {shown.logoUrl && !brokenLogos.has(shown.logoUrl) ? (
               <img
@@ -106,7 +106,10 @@ function SignInBackdrops() {
             )}
           </div>
           {slides.length > 1 ? (
-            <div aria-hidden className="absolute right-4 bottom-7 z-10 flex gap-1.5 sm:right-12 sm:bottom-12">
+            <div
+              aria-hidden
+              className="absolute right-4 bottom-[calc(1.75rem+var(--safe-bottom))] z-10 flex gap-1.5 sm:right-12 sm:bottom-12"
+            >
               {slides.map((slide) => (
                 <i
                   key={slide.backdropUrl}

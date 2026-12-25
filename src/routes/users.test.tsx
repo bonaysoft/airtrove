@@ -178,7 +178,13 @@ describe('Users', () => {
     serveMembers([admin, summary({ id: 'm1', name: 'Mama' })])
     const scrolled = vi.fn()
     vi.spyOn(window, 'matchMedia').mockImplementation(
-      (query: string) => ({ matches: query === '(max-width: 1023px)', media: query }) as MediaQueryList,
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 1023px)',
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
     )
     Element.prototype.scrollIntoView = scrolled
     renderApp('/admin/users')

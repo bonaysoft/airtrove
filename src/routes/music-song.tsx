@@ -48,7 +48,7 @@ export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
     return (
       <>
         <TopBar />
-        <div className="pt-16">
+        <div className="pt-[calc(4rem+var(--safe-top))]">
           <EmptyList>{mediaFailureMessage(recording.error, t) ?? t('mediaNotFound')}</EmptyList>
         </div>
       </>
@@ -86,7 +86,7 @@ export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
   return (
     <div className="relative">
       <TopBar />
-      <div className="relative isolate grid grid-cols-1 items-end gap-6 px-4 pt-20 pb-10 sm:grid-cols-[220px_1fr] sm:gap-10 sm:px-[56px] sm:pt-[100px] lg:grid-cols-[280px_1fr]">
+      <div className="relative isolate grid grid-cols-1 items-end gap-6 px-4 pt-[calc(5rem+var(--safe-top))] pb-10 sm:grid-cols-[220px_1fr] sm:gap-10 sm:px-[56px] sm:pt-[calc(100px+var(--safe-top))] lg:grid-cols-[280px_1fr]">
         {coverUrl ? (
           <div
             aria-hidden="true"
