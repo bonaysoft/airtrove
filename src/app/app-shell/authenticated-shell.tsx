@@ -45,7 +45,12 @@ function AuthenticatedShellContent() {
     <div className="fixed inset-0 flex flex-col bg-ground pr-(--safe-right) pb-(--tab-bar) pl-(--side-bar) text-ink">
       <AppSidebar />
       <div ref={setTopBarPlace} className="relative z-30 shrink-0" />
-      <main ref={page} tabIndex={-1} data-page-scroller className="min-h-0 flex-1 overflow-y-auto outline-none">
+      <main
+        ref={page}
+        tabIndex={-1}
+        data-page-scroller
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden outline-none"
+      >
         <div className={cn('relative flex min-h-full min-w-0 flex-col', (current || book) && 'pb-[84px] sm:pb-[96px]')}>
           <TopBarPlace value={topBarPlace}>
             {ownsPageHeader ? null : <AppTopbar override={topbarOverride} />}

@@ -87,7 +87,7 @@ export function HomePage() {
           note={t('homeRequestsOnTheWay', { count: requestTotal })}
           action={<RowLink to="/requests">{t('homeAllRequests')}</RowLink>}
         >
-          <ul className="grid gap-4 md:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-4 md:grid-cols-3">
             {requestItems.slice(0, 3).map((request) => (
               <RequestCard key={request.id} request={request} />
             ))}
