@@ -9,7 +9,7 @@ export type RawEnv = Omit<Cloudflare.Env, OptionalVars> & {
   AIRMETA_LISTING_CACHE?: string
   CLOUD_ORIGIN?: string
   LICENSE_RULES_KEY?: string
-  RELEASES_API_URL?: string
+  UPSTREAM_API_URL?: string
   APP_VERSION?: string
   EMAIL?: SendEmail
   STREAM_BUFFER?: R2Bucket

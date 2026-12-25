@@ -9838,7 +9838,7 @@ function versionPath() {
       operationId: 'getVersion',
       summary: 'Read this instance’s version and whether a newer release is available',
       description:
-        'Returns the build-time version and short commit of this instance alongside a cached check of the latest upstream GitHub release.',
+        'Returns the build-time version and short commit of this instance alongside a cached check of the latest upstream GitHub release. `updateAvailable` is true when that release has a higher version and the build does not already have its changes: a build of the upstream main branch made after the release was published has them.',
       tags: ['configuration'],
       security: sessionSecurity,
       'x-local-role': 'admin',

@@ -13,13 +13,18 @@ dayjs.extend(relativeTime)
 
 type Translate = (key: string, options?: Record<string, unknown>) => string
 
-export function AdminBar({ title, tabs }: { title: string; tabs?: AdminTab[] }) {
+export function AdminBar({ title, tabs, mark }: { title: string; tabs?: AdminTab[]; mark?: ReactNode }) {
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-line border-b bg-[linear-gradient(180deg,color-mix(in_srgb,var(--ground)_95%,transparent),color-mix(in_srgb,var(--ground)_75%,transparent))] px-4 backdrop-blur-[16px] sm:gap-7 sm:px-8">
       <h1 className="min-w-0 truncate font-bold text-[22px] text-ink tracking-[-0.01em]">{title}</h1>
+      {mark}
       {tabs ? <AdminTabs label={title} tabs={tabs} /> : null}
       <span className="flex-1 max-md:hidden" />
-      <GlobalSearchTrigger className={cn('h-10 min-w-0 flex-1 md:hidden', tabs && 'max-sm:hidden')} />
+      {mark ? (
+        <GlobalSearchTrigger compact className="ml-auto md:hidden" />
+      ) : (
+        <GlobalSearchTrigger className={cn('h-10 min-w-0 flex-1 md:hidden', tabs && 'max-sm:hidden')} />
+      )}
       <GlobalSearchTrigger className="hidden w-[320px] md:inline-flex" />
       {tabs ? <span className="flex-1 sm:hidden" /> : null}
       <TopbarActions />

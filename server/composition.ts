@@ -242,7 +242,7 @@ export function createDeps(env: Env, trace?: TraceContext, defer?: AppDeps['defe
       },
     },
     live,
-    createGitHubReleases(env.RELEASES_API_URL),
+    createGitHubReleases(env.UPSTREAM_API_URL),
     env.LICENSE_RULES_KEY?.trim(),
   )
   const { siteSettings, secretSealer } = platform

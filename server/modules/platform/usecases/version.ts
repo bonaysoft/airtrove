@@ -1,10 +1,16 @@
-import type { InstanceVersion } from '@shared/types/platform'
+import type { InstanceVersion, LatestRelease } from '@shared/types/platform'
 import { UPSTREAM_REPOSITORY_URL } from '@shared/version'
 import { isNewerVersion, normalizeVersion } from '../domain/version'
-import type { ReleaseCatalog } from '../ports'
+import type { ReleaseCatalog, UpstreamBase } from '../ports'
 
 export interface VersionDeps {
   releases?: ReleaseCatalog
+}
+
+function isMissingRelease(release: LatestRelease, base: UpstreamBase): boolean {
+  if (base === 'unavailable') return false
+  if (base === 'unknown' || !release.publishedAt) return true
+  return Date.parse(base.committedAt) < Date.parse(release.publishedAt)
 }
 
 export async function getInstanceVersion(
@@ -14,7 +20,12 @@ export async function getInstanceVersion(
 ): Promise<InstanceVersion> {
   const current = normalizeVersion(currentRaw)
   const latest = deps.releases ? await deps.releases.latest() : null
-  const updateAvailable = latest !== null && isNewerVersion(current, latest.version)
+  const updateAvailable = Boolean(
+    deps.releases &&
+      latest &&
+      isNewerVersion(current, latest.version) &&
+      isMissingRelease(latest, commit ? await deps.releases.upstreamBase(commit) : 'unknown'),
+  )
   return {
     current,
     commit,

@@ -269,8 +269,11 @@ export interface LiveEventsGateway {
   close?(target: LiveCloseTarget): Promise<{ closed: number }>
 }
 
+export type UpstreamBase = { committedAt: string } | 'unknown' | 'unavailable'
+
 export interface ReleaseCatalog {
   latest(): Promise<LatestRelease | null>
+  upstreamBase(commit: string): Promise<UpstreamBase>
 }
 
 export interface Platform {

@@ -3,15 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { BrandMark } from '@/app/app-shell/app-sidebar'
-import {
-  AdminBar,
-  AdminMain,
-  adminButtonClass,
-  formatSize,
-  formatSpeed,
-  fromNow,
-  storageCapacity,
-} from '@/features/admin/admin-ui'
+import { AdminBar, AdminMain, formatSize, formatSpeed, fromNow, storageCapacity } from '@/features/admin/admin-ui'
+import { InstanceUpdate } from '@/features/admin/instance-update'
 import { listMembers, listNodeTasks } from '@/shared/api'
 import { useAppRuntimeConfig, useIndexers, useMediaSources } from '@/shared/lib/hooks/use-admin-queries'
 import { useDownloaders } from '@/shared/lib/hooks/use-downloader-queries'
@@ -193,21 +186,11 @@ export function AdminOverviewPage() {
 
   return (
     <>
-      <AdminBar title={t('navAdminOverview')} />
+      <AdminBar
+        title={t('navAdminOverview')}
+        mark={version.data?.updateAvailable ? <InstanceUpdate version={version.data} /> : null}
+      />
       <AdminMain className="max-w-none pb-6">
-        {version.data?.updateAvailable && version.data.latest ? (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-ground-raise px-5 py-3.5">
-            <div>
-              <p className="font-semibold text-[14px] text-ink">
-                {t('siteUpdateTitle', { current: `v${version.data.current}`, latest: version.data.latest.tagName })}
-              </p>
-              <p className="text-[12.5px] text-ink-3">{t('siteUpdateSyncForkGuide')}</p>
-            </div>
-            <Link to="/admin/site" className={adminButtonClass}>
-              {t('siteUpdateViewDetails')}
-            </Link>
-          </div>
-        ) : null}
         <OverviewDiagram
           nodes={nodes}
           activity={activity}

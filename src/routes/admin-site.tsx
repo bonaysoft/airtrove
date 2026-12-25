@@ -5,7 +5,6 @@ import type {
   InstanceSettingsPatch,
   InstanceVersion,
 } from '@shared/types/platform'
-import { SYNC_FORK_DOCS_URL } from '@shared/version'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { ArrowDown, ArrowUp, ArrowUpRight, Award, Minus, Plus, Star } from 'lucide-react'
@@ -16,6 +15,7 @@ import { BrandMark } from '@/app/app-shell/app-sidebar'
 import { AdminGlyph } from '@/features/admin/admin-glyphs'
 import { nodeName } from '@/features/admin/admin-nodes'
 import { AdminBar, AdminMain, adminButtonClass, adminButtonLightClass, DotLabel } from '@/features/admin/admin-ui'
+import { InstanceUpdate } from '@/features/admin/instance-update'
 import { CertificateCardModal } from '@/features/license/certificate-card-modal'
 import { PendingClaim, useCloudClaim, useLicenseSync } from '@/features/license/cloud-account'
 import { useEdition } from '@/features/license/pro-gate'
@@ -47,7 +47,6 @@ export function AdminSitePage() {
       <AdminBar title={t('navAdminSite')} />
       <AdminMain>
         {loading ? <p className="text-[14px] text-ink-3">{t('loading')}</p> : null}
-        {version.data?.updateAvailable && version.data.latest ? <UpdateNoticeCard version={version.data} /> : null}
         {edition.data ? (
           <div id="license">
             <EditionCard summary={edition.data} version={version.data} />
@@ -56,50 +55,6 @@ export function AdminSitePage() {
         {settings.data ? <SiteSettings settings={settings.data} hasAccount={Boolean(edition.data?.account)} /> : null}
       </AdminMain>
     </>
-  )
-}
-
-function UpdateNoticeCard({ version }: { version: InstanceVersion }) {
-  const { t } = useTranslation()
-  const latest = version.latest
-  if (!latest) return null
-  return (
-    <section
-      aria-labelledby="site-update-title"
-      className="mb-5 rounded-2xl border border-line bg-ground-raise px-5 py-4 sm:px-6"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <DotLabel tone="ok">{t('siteUpdateBadge')}</DotLabel>
-            <h2 id="site-update-title" className="font-bold text-[15.5px] text-ink">
-              {t('siteUpdateTitle', { current: `v${version.current}`, latest: latest.tagName })}
-            </h2>
-          </div>
-          <p className="text-[13px] text-ink-2 leading-relaxed">{t('siteUpdateSyncForkGuide')}</p>
-          {latest.notes ? (
-            <div className="mt-2 rounded-xl border border-line bg-glass/40 px-3.5 py-2.5">
-              <p className="mb-1 font-semibold text-[11.5px] text-ink-3 uppercase tracking-wide">
-                {t('siteUpdateWhatChanged')}
-              </p>
-              <p className="line-clamp-4 whitespace-pre-line text-[12.5px] text-ink-2 leading-relaxed">
-                {latest.notes}
-              </p>
-            </div>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <a href={latest.url} target="_blank" rel="noreferrer" className={adminButtonLightClass}>
-            {t('siteUpdateReleaseNotes')}
-            <ArrowUpRight aria-hidden="true" />
-          </a>
-          <a href={SYNC_FORK_DOCS_URL} target="_blank" rel="noreferrer" className={adminButtonClass}>
-            {t('siteUpdateSyncForkLink')}
-            <ArrowUpRight aria-hidden="true" />
-          </a>
-        </div>
-      </div>
-    </section>
   )
 }
 
@@ -162,6 +117,7 @@ function EditionCard({ summary, version }: { summary: EditionSummary; version?: 
                 {version.commit ? ` · ${version.commit}` : ''}
               </span>
             ) : null}
+            <InstanceUpdate version={version} />
           </div>
           <p className="mt-1 text-[13px] text-ink-3 leading-relaxed">
             {account ? (
