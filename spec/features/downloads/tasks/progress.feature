@@ -96,6 +96,14 @@ Feature: Progress and live following
     And a storage that asks for no proof is never shown as being checked
 
 
+  @downloads/tasks/progress/check-reads-ahead @unit
+  Scenario: A node checks a finished download without waiting for one read at a time
+    Given a node that has downloaded a file for a drive that may already hold it, on a busy disk
+    When it reads the whole file to prove it to the drive
+    Then it asks the disk for several parts of the file at once
+    And the hashes are those of the file read from start to end
+
+
   @downloads/tasks/progress/check-stored @api
   Scenario: An instance keeps how far a node has checked a download only while it is checking
     Given a download its node has finished and is checking before the upload
