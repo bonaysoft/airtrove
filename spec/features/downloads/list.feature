@@ -19,7 +19,7 @@ Feature: Download list
   Scenario: The Downloads page sums up and filters the downloads
     Given a member with active, completed and failed downloads
     When they open Downloads
-    Then the header shows how many downloads are active and the current speed
+    Then the page shows how many downloads are active and the current speed
     And each state filter shows its count and narrows the list
     And clearing completed removes the completed downloads
 
@@ -27,7 +27,7 @@ Feature: Download list
   Scenario: The Downloads page's summary carries the speed of downloading and of uploading
     Given a member with one download still downloading and another uploading to its storage
     When they open Downloads
-    Then the header shows the combined download speed and the combined upload speed of their own downloads
+    Then the page shows the combined download speed and the combined upload speed of their own downloads
 
   @downloads/list/every-members-downloads @api
   Scenario: Administrators see every member's downloads, with who asked for each

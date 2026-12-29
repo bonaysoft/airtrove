@@ -163,13 +163,15 @@ describe('a download uploading to its storage', () => {
     )
     renderApp('/downloads')
 
-    expect(await screen.findByText('40% · 2 KB/s')).toBeInTheDocument()
+    const row = await screen.findByRole('listitem', { name: 'Sintel' })
+    expect(row).toHaveTextContent('Upload 40%')
+    expect(row).toHaveTextContent('2 KB/s')
     expect(screen.queryByText(/100%/u)).toBeNull()
   })
 })
 
 describe('a running download', () => {
-  it('shows its download moving and its upload waiting, then its download done and its upload moving [spec: downloads/tasks/progress/both-transfers-shown]', async () => {
+  it('shows its download’s share, speed and time left, and once downloaded those of its upload over it [spec: downloads/tasks/progress/both-transfers-shown]', async () => {
     const MB = 1024 ** 2
     const progress = { totalBytes: 1200 * MB, connections: null, seeders: null }
     server.use(
@@ -204,14 +206,17 @@ describe('a running download', () => {
 
     expect(await screen.findByRole('progressbar', { name: 'Sintel · Download' })).toHaveAttribute('aria-valuenow', '50')
     expect(screen.getByRole('progressbar', { name: 'Sintel · Upload' })).toHaveAttribute('aria-valuenow', '0')
-    expect(screen.getByText('50% · 2 MB/s')).toBeInTheDocument()
-    expect(screen.getByText('Waiting')).toBeInTheDocument()
-    expect(screen.getByText('0.59 / 1.2 GB · about 5 min')).toBeInTheDocument()
+    const downloading = screen.getByRole('listitem', { name: 'Sintel' })
+    expect(downloading).toHaveTextContent('Download 50% · 0.59 / 1.2 GB')
+    expect(downloading).toHaveTextContent('2 MB/s')
+    expect(downloading).toHaveTextContent('5 min left')
 
     expect(screen.getByRole('progressbar', { name: 'Sermon · Upload' })).toHaveAttribute('aria-valuenow', '25')
-    expect(screen.getByText('Done')).toBeInTheDocument()
-    expect(screen.getByText('25% · 5 MB/s')).toBeInTheDocument()
-    expect(screen.getByText('0.29 / 1.2 GB · about 3 min')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Sermon · Download' })).toHaveAttribute('aria-valuenow', '100')
+    const uploading = screen.getByRole('listitem', { name: 'Sermon' })
+    expect(uploading).toHaveTextContent('Upload 25% · 0.29 / 1.2 GB')
+    expect(uploading).toHaveTextContent('5 MB/s')
+    expect(uploading).toHaveTextContent('3 min left')
   })
 })
 
@@ -274,8 +279,8 @@ describe('a download’s peers', () => {
     )
     renderApp('/downloads')
 
-    expect(await screen.findByText('10 / 100 B · about 2 min · 7 connections · 1 seeder')).toBeInTheDocument()
-    expect(screen.getByText('10 / 100 B · about 2 min · 2 connections')).toBeInTheDocument()
+    expect(await screen.findByText('Agent · 7 connections · 1 seeder')).toBeInTheDocument()
+    expect(screen.getByText('Agent · 2 connections')).toBeInTheDocument()
     expect(screen.queryByText(/4 connections/u)).toBeNull()
   })
 })
@@ -338,7 +343,7 @@ describe('a hosted download waiting in the cloud queue', () => {
     expect(
       await screen.findByText(/Waiting in the hosted download queue: your account already runs as many tasks/u),
     ).toBeTruthy()
-    expect(screen.getAllByText('Queued').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('progressbar')).toBeNull()
   })
 })
 
@@ -447,8 +452,8 @@ describe('the download list', () => {
     renderApp('/downloads')
 
     expect(await screen.findByText('Lucky Day')).toBeInTheDocument()
-    expect(screen.getByText('Utada Hikaru, Shiina Ringo')).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Lucky Day poster' })).toHaveAttribute(
+    expect(screen.getByText('Utada Hikaru, Shiina Ringo · Agent', { exact: false })).toBeInTheDocument()
+    expect(screen.getByRole('listitem', { name: 'Lucky Day' }).querySelector('img')).toHaveAttribute(
       'src',
       'https://images.example/album-cover.jpg',
     )

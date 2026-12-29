@@ -1,7 +1,6 @@
 import type { AdminDownloadTask, DownloaderSummary } from '@shared/types/acquisition'
 import { HOSTED_DOWNLOADER_KIND } from '@shared/types/acquisition'
-import { formatSize } from '@/shared/lib/format-size'
-import { TransferProgress } from '@/shared/ui/transfer-progress'
+import { sizeLabel, TransferRow } from '@/shared/ui/transfer-row'
 
 type Translate = (key: string, options?: Record<string, unknown>) => string
 
@@ -35,12 +34,6 @@ export function nodeName(node: DownloaderSummary, t: Translate): string {
   return node.description ?? node.node?.nodeName ?? t('overviewUnnamedNode')
 }
 
-function taskTitle(task: AdminDownloadTask): string {
-  return [taskName(task), task.request?.grade, task.totalBytes ? formatSize(task.totalBytes) : null]
-    .filter(Boolean)
-    .join(' · ')
-}
-
 export function taskName(task: AdminDownloadTask): string {
   if (!task.work) return task.name
   const season = task.work.seasonNumber
@@ -55,18 +48,12 @@ export function storageUploadSpeed(tasks: readonly AdminDownloadTask[]): number 
 }
 
 export function RunningDownloadRow({ task }: { task: AdminDownloadTask }) {
-  const poster = task.work?.imageUrl
   return (
-    <li className="grid grid-cols-[36px_minmax(0,1fr)] gap-3 border-line border-t py-3">
-      {poster ? (
-        <img src={poster} alt="" className="h-[54px] w-9 rounded-[5px] object-cover" />
-      ) : (
-        <span className="h-[54px] w-9 rounded-[5px] bg-glass" aria-hidden="true" />
-      )}
-      <div className="min-w-0">
-        <b className="mb-1.5 block truncate font-semibold text-[13px] text-ink">{taskTitle(task)}</b>
-        <TransferProgress task={task} name={taskName(task)} />
-      </div>
-    </li>
+    <TransferRow
+      task={task}
+      title={taskName(task)}
+      meta={[task.request?.grade, sizeLabel(task.totalBytes)]}
+      work={task.work}
+    />
   )
 }

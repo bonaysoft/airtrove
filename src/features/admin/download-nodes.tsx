@@ -57,6 +57,7 @@ import { ConfirmDeleteButton } from '@/shared/ui/confirm-delete-button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/input'
 import { Switch } from '@/shared/ui/switch'
+import { TransferList, TransferSpeeds, transferListClass } from '@/shared/ui/transfer-row'
 
 type Translate = (key: string, options?: Record<string, unknown>) => string
 
@@ -101,13 +102,11 @@ export function NodesTab({ join, onJoinChange }: { join: string | null; onJoinCh
 
   return (
     <>
-      <AdminSection title={t('hostedDownload')}>
-        {hosted ? (
+      {hosted ? (
+        <AdminSection title={t('hostedDownload')}>
           <HostedCard node={hosted} tasks={tasks.filter((task) => task.downloaderId === hosted.id)} />
-        ) : (
-          <HostedPlan />
-        )}
-      </AdminSection>
+        </AdminSection>
+      ) : null}
       <AdminSection
         title={t('nodesOwn')}
         actions={
@@ -140,7 +139,7 @@ export function NodesTab({ join, onJoinChange }: { join: string | null; onJoinCh
         {downloaders.isSuccess && own.length === 0 && !join ? (
           <p className={cn(adminCardClass, 'text-[14px] text-ink-3')}>{t('nodesNone')}</p>
         ) : null}
-        <div className="grid gap-3.5 md:grid-cols-2">
+        <div className="grid gap-3">
           {own
             .filter((node) => !(join && node.id === joiningId && node.node === null))
             .map((node) => (
@@ -155,6 +154,11 @@ export function NodesTab({ join, onJoinChange }: { join: string | null; onJoinCh
             ))}
         </div>
       </AdminSection>
+      {downloaders.isSuccess && !hosted ? (
+        <AdminSection title={t('hostedDownload')}>
+          <HostedPlan />
+        </AdminSection>
+      ) : null}
       <EditNodeDialog node={editing} onClose={() => setEditing(null)} />
       {gate.dialog}
     </>
@@ -195,7 +199,7 @@ function HostedCard({ node, tasks }: { node: DownloaderSummary; tasks: AdminDown
       ].filter(Boolean)
     : []
   return (
-    <div className={cn('rounded-2xl border border-line bg-ground-raise p-[22px]', !node.enabled && 'opacity-70')}>
+    <div className={cn('rounded-2xl border border-line bg-ground-raise p-4', !node.enabled && 'opacity-70')}>
       <div className="flex flex-wrap items-center gap-3.5">
         <GlyphTile name="cloud" />
         <div className="min-w-0 flex-1">
@@ -239,11 +243,11 @@ function HostedCard({ node, tasks }: { node: DownloaderSummary; tasks: AdminDown
         </p>
       ) : null}
       {tasks.length > 0 ? (
-        <ul className="mt-2">
+        <TransferList className="-mx-3 mt-3 border-line border-t">
           {tasks.map((task) => (
             <RunningDownloadRow key={task.id} task={task} />
           ))}
-        </ul>
+        </TransferList>
       ) : null}
     </div>
   )
@@ -315,7 +319,7 @@ function HostedPlan() {
   const [offering, setOffering] = useState(false)
   const connected = Boolean(license.data?.account)
   return (
-    <div className="grid items-center gap-5 rounded-2xl border border-line bg-[linear-gradient(135deg,color-mix(in_srgb,var(--brand)_7%,transparent),color-mix(in_srgb,var(--brand)_2%,transparent))] p-[22px] sm:grid-cols-[1fr_auto]">
+    <div className="grid items-center gap-5 rounded-2xl border border-line bg-[linear-gradient(135deg,color-mix(in_srgb,var(--brand)_7%,transparent),color-mix(in_srgb,var(--brand)_2%,transparent))] p-4 sm:grid-cols-[1fr_auto]">
       <div>
         <b className="font-semibold text-[18px] text-ink">{t('hostedPlanTitle')}</b>
         <p className="mt-1.5 max-w-[64ch] text-[14px] text-ink-2 leading-relaxed">{t('hostedPlanBody')}</p>
@@ -402,109 +406,94 @@ function NodeCard({
   const outdated = version !== null && latest !== null && compareVersions(version, latest) < 0
   const activity = node.activity
   const totals = online ? (node.totals ?? null) : null
-  const capabilities = node.node?.capabilities ?? []
   const [showUpdate, setShowUpdate] = useState(false)
   const name = nodeName(node, t)
   return (
-    <article
-      aria-label={name}
-      className={cn(
-        'rounded-2xl border border-line bg-ground-raise p-[18px]',
-        (!online || !node.enabled) && 'opacity-70',
-      )}
-    >
-      <div className="flex items-center gap-2.5">
-        <GlyphTile name="server" />
-        <div className="min-w-0">
-          <b className="block truncate font-semibold text-[16px] text-ink">{name}</b>
-          {subtitle ? <small className="mt-0.5 block truncate text-[13px] text-ink-3">{subtitle}</small> : null}
+    <article aria-label={name} className={cn(transferListClass, 'px-3 py-3')}>
+      <div className="flex items-center gap-x-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-3">
+            <h3 className="truncate font-semibold text-[15px] text-ink">{name}</h3>
+            <DotLabel tone={online && node.enabled ? 'ok' : 'off'}>
+              {!node.enabled
+                ? t('nodeDisabled')
+                : online
+                  ? t('overviewNode_online')
+                  : node.healthStatus === 'offline' && lastSeen
+                    ? t('overviewNodeOfflineSince', { when: fromNow(lastSeen, i18n.language) })
+                    : t(`overviewNode_${node.healthStatus}`)}
+            </DotLabel>
+          </div>
+          {subtitle ? <p className="truncate text-[12px] text-ink-3">{subtitle}</p> : null}
         </div>
-        <span className="ml-auto flex shrink-0 items-center gap-1">
-          <DotLabel tone={online ? 'ok' : 'off'}>
-            {!node.enabled
-              ? t('nodeDisabled')
-              : online
-                ? t('overviewNode_online')
-                : node.healthStatus === 'offline' && lastSeen
-                  ? t('overviewNodeOfflineSince', { when: fromNow(lastSeen, i18n.language) })
-                  : t(`overviewNode_${node.healthStatus}`)}
-          </DotLabel>
-          <button
-            type="button"
-            aria-label={t('nodeEdit', { name })}
-            onClick={onEdit}
-            className="grid size-8 place-items-center rounded-lg text-ink-3 hover:bg-glass hover:text-ink"
-          >
-            <AdminGlyph name="edit" />
-          </button>
-        </span>
+        {online && node.enabled ? (
+          <span className="shrink-0 text-[13px] max-sm:[&>span]:flex-col max-sm:[&>span]:items-end">
+            <TransferSpeeds
+              downloadBps={totals?.downloadBps ?? activity?.downloadBps ?? 0}
+              uploadBps={storageUploadSpeed(tasks)}
+            />
+          </span>
+        ) : null}
+        <button
+          type="button"
+          aria-label={t('nodeEdit', { name })}
+          onClick={onEdit}
+          className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-glass hover:text-ink"
+        >
+          <AdminGlyph name="edit" />
+        </button>
       </div>
-      {joined ? (
-        <dl className="mt-4 mb-1 grid grid-cols-2 gap-x-7 gap-y-3 sm:flex sm:flex-wrap">
-          <Figure
-            label={t('nodeFigureSpeed')}
-            value={online ? formatSpeed(totals?.downloadBps ?? activity?.downloadBps ?? 0) : '—'}
-          />
-          <Figure label={t('nodeFigureUpload')} value={online ? formatSpeed(storageUploadSpeed(tasks)) : '—'} />
-          <Figure label={t('nodeFigureTasks')} value={String(totals?.activeCount ?? activity?.activeCount ?? 0)} />
-          <Figure label={t('nodeFigureWeek')} value={formatTraffic(activity?.weekBytes ?? 0)} />
-        </dl>
-      ) : null}
-      {totals ? <NodeTotals totals={totals} /> : null}
-      {capabilities.length > 0 ? (
-        <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={t('nodeCapabilities')}>
-          {capabilities.map((capability) => (
-            <li key={capability} className="rounded-md bg-glass px-1.5 py-0.5 text-[12px] text-ink-3">
-              {t(`nodeCapability_${capability}`, { defaultValue: capability })}
-            </li>
+      {online && tasks.length > 0 ? (
+        <TransferList className="-mx-3 mt-3 border-line border-y">
+          {tasks.map((task) => (
+            <RunningDownloadRow key={task.id} task={task} />
           ))}
-        </ul>
+        </TransferList>
       ) : null}
       {!joined ? (
-        <NodeNote>
+        <NodeNote
+          actions={
+            <>
+              <Link to={`?join=${node.id}`} className={adminButtonClass}>
+                {t('nodeShowJoinCommand')}
+              </Link>
+              <RemoveNodeButton node={node} />
+            </>
+          }
+        >
           {t('nodeNotJoined')}
-          <div className="mt-3 flex gap-2">
-            <Link to={`?join=${node.id}`} className={adminButtonClass}>
-              {t('nodeShowJoinCommand')}
-            </Link>
-            <RemoveNodeButton node={node} />
-          </div>
         </NodeNote>
       ) : online ? (
-        tasks.length > 0 ? (
-          <ul className="mt-3">
-            {tasks.map((task) => (
-              <RunningDownloadRow key={task.id} task={task} />
-            ))}
-          </ul>
-        ) : (
-          <NodeNote>{t('overviewNodeIdle')}</NodeNote>
-        )
+        <NodeFacts node={node} totals={totals} idle={tasks.length === 0} />
       ) : (
-        <NodeNote>
+        <NodeNote
+          actions={
+            <>
+              {outdated ? (
+                <button type="button" className={adminButtonClass} onClick={() => setShowUpdate((value) => !value)}>
+                  {t('nodeShowUpdate')}
+                </button>
+              ) : null}
+              <RemoveNodeButton node={node} />
+            </>
+          }
+        >
           {takesOver ? t('nodeOfflineHandoff', { name: nodeName(takesOver, t) }) : t('nodeOfflineNoHandoff')}
           {(activity?.unfinishedCount ?? 0) > 0
             ? ` ${t('nodeOfflineWaiting', { count: activity?.unfinishedCount })}`
             : null}
           {outdated ? ` ${outdatedText(version, latest, t)}` : null}
-          <div className="mt-3 flex flex-wrap gap-2">
-            {outdated ? (
-              <button type="button" className={adminButtonClass} onClick={() => setShowUpdate((value) => !value)}>
-                {t('nodeShowUpdate')}
-              </button>
-            ) : null}
-            <RemoveNodeButton node={node} />
-          </div>
         </NodeNote>
       )}
       {online && outdated ? (
-        <NodeNote>
-          {outdatedText(version, latest, t)}
-          <div className="mt-3">
+        <NodeNote
+          actions={
             <button type="button" className={adminButtonClass} onClick={() => setShowUpdate((value) => !value)}>
               {t('nodeShowUpdate')}
             </button>
-          </div>
+          }
+        >
+          {outdatedText(version, latest, t)}
         </NodeNote>
       ) : null}
       {showUpdate ? <CommandBlock command={buildNodeUpdateCommand()} className="mt-3" /> : null}
@@ -512,12 +501,53 @@ function NodeCard({
   )
 }
 
+function NodeFacts({
+  node,
+  totals,
+  idle,
+}: {
+  node: DownloaderSummary
+  totals: DownloaderNodeTotals | null
+  idle: boolean
+}) {
+  const { t } = useTranslation()
+  const capabilities = node.node?.capabilities ?? []
+  const facts: Array<[string, string]> = [
+    [t('nodeFigureWeek'), formatTraffic(node.activity?.weekBytes ?? 0)],
+    ...(totals ? totalFacts(totals, t) : []),
+  ]
+  return (
+    <div className="mt-2.5 text-[12px]">
+      {idle ? <p className="mb-1.5 text-[13px] text-ink-2">{t('overviewNodeIdle')}</p> : null}
+      <dl className="flex flex-wrap gap-x-4 gap-y-1">
+        {facts.map(([label, value]) => (
+          <div key={label} className="flex gap-1.5">
+            <dt className="text-ink-3">{label}</dt>
+            <dd className="text-ink-2 tabular-nums">{value}</dd>
+          </div>
+        ))}
+        {capabilities.length > 0 ? (
+          <div className="flex gap-1.5">
+            <dt className="text-ink-3">{t('nodeCapabilities')}</dt>
+            <dd>
+              <ul className="flex flex-wrap gap-x-2 text-ink-2" aria-label={t('nodeCapabilities')}>
+                {capabilities.map((capability) => (
+                  <li key={capability}>{t(`nodeCapability_${capability}`, { defaultValue: capability })}</li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+    </div>
+  )
+}
+
 function outdatedText(version: string | null, latest: string | null, t: Translate) {
   return t('nodeOutdated', { version: `v${version}`, latest: `v${latest}` })
 }
 
-function NodeTotals({ totals }: { totals: DownloaderNodeTotals }) {
-  const { t } = useTranslation()
+function totalFacts(totals: DownloaderNodeTotals, t: Translate): Array<[string, string]> {
   const disk =
     totals.diskFreeBytes === null
       ? null
@@ -533,37 +563,21 @@ function NodeTotals({ totals }: { totals: DownloaderNodeTotals }) {
       : totals.maxConcurrentTasks === 0
         ? t('nodeConcurrencyUnlimited')
         : String(totals.maxConcurrentTasks)
-  const facts: Array<[string, string]> = [
+  return [
     [t('nodeTotalsWaiting'), String(totals.waitingCount)],
     [t('nodeTotalsStopped'), String(totals.stoppedCount)],
     [t('nodeTotalsSeeding'), formatSpeed(totals.uploadBps)],
     ...(disk === null ? [] : ([[t('nodeTotalsDiskFree'), disk]] as Array<[string, string]>)),
     ...(concurrency === null ? [] : ([[t('nodeTotalsConcurrency'), concurrency]] as Array<[string, string]>)),
   ]
-  return (
-    <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
-      {facts.map(([label, value]) => (
-        <div key={label} className="flex gap-1.5">
-          <dt className="text-ink-3">{label}</dt>
-          <dd className="text-ink tabular-nums">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  )
 }
 
-function Figure({ label, value }: { label: string; value: string }) {
+function NodeNote({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex flex-col-reverse">
-      <dt className="text-[12px] text-ink-3">{label}</dt>
-      <dd className="font-bold text-[20px] text-ink tabular-nums">{value}</dd>
+    <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <p className="max-w-[60ch] text-[13px] text-ink-2">{children}</p>
+      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
     </div>
-  )
-}
-
-function NodeNote({ children }: { children: ReactNode }) {
-  return (
-    <div className="mt-3 border-line border-t pt-[18px] pb-1 text-[13px] text-ink-3 leading-relaxed">{children}</div>
   )
 }
 

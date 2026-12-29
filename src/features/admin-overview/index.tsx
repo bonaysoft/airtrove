@@ -14,7 +14,7 @@ import { useInstanceVersion } from '@/shared/lib/hooks/use-instance-version'
 import { useRunningNodeTasks } from '@/shared/lib/hooks/use-node-task-queries'
 import { useStorageScans, useStorages, useStorageUsage } from '@/shared/lib/hooks/use-storage-queries'
 import { queryKeys } from '@/shared/lib/query-keys'
-import { TransferSpeeds } from '@/shared/ui/transfer-progress'
+import { TransferSpeeds } from '@/shared/ui/transfer-row'
 import { type DiagramNode, type OverviewActivity, OverviewDiagram } from './overview-diagram'
 
 type QueryState = { isPending: boolean; isError: boolean }

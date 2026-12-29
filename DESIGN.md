@@ -261,7 +261,7 @@ Content first, with no group label: 首页 Home, 影视 Films & Series, 音乐 M
 Back, a pill search with ⌘K, and the **bell**: a glass circle carrying the number of unread messages on a `danger` badge (9+ past nine). It opens the inbox panel: the messages newest first, an unread one marked with a `danger` dot, each opening the page it is about, and 全部已读 / Mark all read.
 
 ### Transfers
-A release reaches the library in two steps, a download onto the node and then an upload into the storage. Every place that follows one (the Downloads page, a node's card, the task list and its details) shows both with `TransferProgress`: a row each for 下载 and 上传 with an arrow, a bar, the share and the speed, and one line below with the bytes, the time left and the connections. The moving step is amber, a finished one green, and one yet to start says 等待. What a node gives other downloaders is 做种, never 上传.
+A release reaches the library in two steps, a download onto the node and then an upload into the storage. The Downloads page, a node's card and the task list show each one as a `TransferRow`, about 53px tall: a small poster, the title over one line of facts, the bar, the speed and icon buttons. Both steps share one bar, the upload in `ready` drawn over the download in `in-flight`, and their speeds take the same colours. Transfers that ended or have not started keep the row and say why in place of the bar. All of them sit in one list, moving ones first. What a node gives other downloaders is 做种, never 上传.
 
 ### Admin surfaces
 Admin pages are held to the same bar as member pages; they are operate surfaces, not settings dumps.

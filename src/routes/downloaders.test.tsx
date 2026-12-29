@@ -313,12 +313,12 @@ describe('Admin › Downloads › Nodes', () => {
     expect(within(nasCard).getByText('Online')).toBeInTheDocument()
     expect(within(nasCard).getByText('18.4 MB/s')).toBeInTheDocument()
     expect(within(nasCard).getByText('41 GiB')).toBeInTheDocument()
-    expect(await within(nasCard).findByText('Oppenheimer · 1080p WEB-DL · 6.1 GB')).toBeInTheDocument()
+    expect(await within(nasCard).findByText('1080p WEB-DL · 6.1 GB')).toBeInTheDocument()
     expect(within(nasCard).getByRole('progressbar', { name: 'Oppenheimer · Download' })).toHaveAttribute(
       'aria-valuenow',
       '62',
     )
-    expect(within(nasCard).getByText(/12.1 MB\/s/)).toBeInTheDocument()
+    expect(within(nasCard).getAllByText(/12.1 MB\/s/).length).toBeGreaterThan(0)
 
     const hostedSection = screen.getByRole('heading', { name: 'Hosted download', level: 2 }).closest('section')
     if (!hostedSection) throw new Error('Expected the hosted section.')
@@ -331,7 +331,7 @@ describe('Admin › Downloads › Nodes', () => {
 
     const card = await screen.findByRole('article', { name: '办公室的旧电脑' })
     expect(within(card).getByText(/^Offline since 3 days ago$/)).toBeInTheDocument()
-    expect(within(card).getAllByText('—')).toHaveLength(2)
+    expect(within(card).queryByText(/\/s$/u)).not.toBeInTheDocument()
     expect(within(card).getByText(/new tasks go to “Hosted download”/)).toBeInTheDocument()
     expect(within(card).getByText(/2 unfinished tasks wait for it/)).toBeInTheDocument()
     expect(within(card).getByText(/older version \(v0\.8\.7\); update it to v0\.9\.2/)).toBeInTheDocument()
@@ -413,14 +413,16 @@ describe('Admin › Downloads › Nodes', () => {
     renderApp('/admin/downloaders')
 
     const card = await screen.findByRole('article', { name: '家里的 NAS' })
-    expect(await within(card).findByText('50% · 8 MB/s')).toBeInTheDocument()
-    expect(within(card).getByText('8 MB/s')).toBeInTheDocument()
+    const row = await within(card).findByRole('listitem', { name: 'Oppenheimer' })
+    expect(row).toHaveTextContent('Upload 50% · 3 / 6 GB')
+    expect(row).toHaveTextContent('8 MB/s')
+    expect(row).toHaveTextContent('7 min left')
+    expect(within(card).getAllByText('8 MB/s').length).toBeGreaterThan(1)
     expect(within(card).getByText('Seeding').nextSibling).toHaveTextContent('512 KB/s')
     expect(within(card).getByRole('progressbar', { name: 'Oppenheimer · Upload' })).toHaveAttribute(
       'aria-valuenow',
       '50',
     )
-    expect(within(card).getByText('3 / 6 GB · about 7 min')).toBeInTheDocument()
   })
 
   it('names no handoff when no other node is online', async () => {
@@ -666,14 +668,15 @@ describe('Admin › Downloads › Tasks', () => {
 
   it('shows a download’s torrent, transfer, source, storage and files, and cancels it [spec: downloads/tasks/showing/details]', async () => {
     const { actions } = serveTasks()
-    renderApp('/admin/downloaders?tab=tasks')
+    renderApp('/admin/downloaders?tab=tasks&task=task-run')
 
-    const detail = await screen.findByRole('complementary', { name: 'Task details' })
+    const detail = await screen.findByRole('dialog', { name: 'Task details' })
     expect(await within(detail).findByText('Oppenheimer.2023.1080p.WEB-DL.DDP5.1.H.264-FLUX')).toBeInTheDocument()
     expect(within(detail).getByText('b3f1c29e0a')).toBeInTheDocument()
     expect(within(detail).getByText('1460 × 4 MB')).toBeInTheDocument()
     expect(within(detail).getByText('Knaben')).toBeInTheDocument()
-    expect(within(detail).getByText('62% · 12.1 MB/s')).toBeInTheDocument()
+    expect(detail).toHaveTextContent('Download 62% · 3.8 / 6.1 GB')
+    expect(within(detail).getByText('12.1 MB/s')).toBeInTheDocument()
     expect(within(detail).getByText('Google Drive / Airtrove/电影/奥本海默 (2023)/')).toBeInTheDocument()
     expect(within(detail).getByText('Oppenheimer.2023.1080p.WEB-DL.chs.srt')).toBeInTheDocument()
     expect(within(detail).getByText(/Requested by saltbo/)).toBeInTheDocument()
@@ -700,9 +703,9 @@ describe('Admin › Downloads › Tasks', () => {
         { path: '/data/downloads/x/Oppenheimer.2023.1080p.WEB-DL.chs.srt', sizeBytes: 98_000, completedBytes: 98_000 },
       ],
     })
-    renderApp('/admin/downloaders?tab=tasks')
+    renderApp('/admin/downloaders?tab=tasks&task=task-run')
 
-    const detail = await screen.findByRole('complementary', { name: 'Task details' })
+    const detail = await screen.findByRole('dialog', { name: 'Task details' })
     expect(await within(detail).findByText('3 connections · 2 seeders')).toBeInTheDocument()
     const files = within(detail).getByRole('region', { name: 'Files' })
     expect(within(files).getByText('Oppenheimer.2023.1080p.WEB-DL.mkv')).toBeInTheDocument()
@@ -732,8 +735,8 @@ describe('Admin › Downloads › Tasks', () => {
     )
     renderApp('/admin/downloaders?tab=tasks')
 
-    const list = await screen.findByRole('button', { name: /Oppenheimer\.2023/u, pressed: true })
-    expect(within(list).getAllByText(/^3.8 \/ 6.1 GB · .* · 7 connections · 3 seeders$/u).length).toBeGreaterThan(0)
+    const row = await screen.findByRole('listitem', { name: 'Oppenheimer' })
+    expect(within(row).getByText(/ · 7 connections · 3 seeders$/u)).toBeInTheDocument()
     expect(screen.queryByText(/4 connections/u)).toBeNull()
   })
 
@@ -758,9 +761,9 @@ describe('Admin › Downloads › Tasks', () => {
         }),
       ),
     )
-    renderApp('/admin/downloaders?tab=tasks')
+    renderApp('/admin/downloaders?tab=tasks&task=task-fail')
 
-    const detail = await screen.findByRole('complementary', { name: 'Task details' })
+    const detail = await screen.findByRole('dialog', { name: 'Task details' })
     const reason = await within(detail).findByText('The storage refused the uploaded files.')
     expect(reason).toHaveAttribute('title', 'upload: movie.mkv: storage rejected part 1 with HTTP 403')
   })
@@ -792,9 +795,9 @@ describe('Admin › Downloads › Tasks', () => {
         return new HttpResponse(null, { status: 204 })
       }),
     )
-    renderApp('/admin/downloaders?tab=tasks')
+    renderApp('/admin/downloaders?tab=tasks&task=task-run')
 
-    const detail = await screen.findByRole('complementary', { name: 'Task details' })
+    const detail = await screen.findByRole('dialog', { name: 'Task details' })
     fireEvent.click(await within(detail).findByRole('button', { name: 'Pause' }))
     await waitFor(() => expect(calls).toEqual(['pause task-run']))
     fireEvent.click(await within(detail).findByRole('button', { name: 'Resume' }))
@@ -820,7 +823,7 @@ describe('Admin › Downloads › Tasks', () => {
     expect(router.state.location.search).toBe(`?tab=tasks&group=failed&node=${office.id}&requester=mum`)
 
     fireEvent.click(await screen.findByRole('button', { name: /The Zone of Interest/ }))
-    const detail = await screen.findByRole('complementary', { name: 'Task details' })
+    const detail = await screen.findByRole('dialog', { name: 'Task details' })
     expect(await within(detail).findByText('No peers for <magnet>')).toBeInTheDocument()
     expect(within(detail).queryByRole('link', { name: 'Watch while it downloads' })).not.toBeInTheDocument()
     expect(within(detail).getByRole('link', { name: 'Pick another release' })).toHaveAttribute(

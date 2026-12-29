@@ -126,6 +126,8 @@ test('cancelling a season request cancels every download started for it and no o
   expect((await pack())?.status).not.toBe('canceled')
 
   await page.goto('/downloads')
-  await expect(page.getByText('1 active')).toBeVisible()
+  await expect(
+    page.getByRole('group', { name: 'Status' }).getByRole('button', { name: /^In progress\s*1$/ }),
+  ).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('downloads-after-cancel.png'), fullPage: true })
 })
