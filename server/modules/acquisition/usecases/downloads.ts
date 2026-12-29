@@ -25,6 +25,7 @@ import { resolveTorrentResourceRef } from './download-resource-ref'
 import { NoDownloaderOnlineError, pickAutomaticDownloader, rerouteQueuedDownloads } from './download-routing'
 import { releaseDownloadStream } from './download-streams'
 import { resolveDownloadSource } from './downloaders'
+import { forgetFake } from './release-refusals'
 import { assertStorageHasRoom, pickTargetStorage } from './storage-routing'
 
 export interface CreateDownloadRequest {
@@ -181,6 +182,7 @@ export async function retryDownload(
   })
   if (!(await deps.downloadsRepo.create(record))) throw new StaleWriteError()
   await deps.downloadsRepo.delete(userId, current.id, current.updatedAt)
+  if (input.acceptsShortFilm) await forgetFake(deps, current)
   return submitDownloadRecord(deps, env, record)
 }
 

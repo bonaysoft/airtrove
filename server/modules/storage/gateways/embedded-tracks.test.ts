@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StoredFileAccess } from '../ports'
-import { readEmbeddedTracks } from './embedded-tracks'
+import { readEmbeddedTracks, readVideoLengthMs } from './embedded-tracks'
 
 const join = (...parts: (string | Buffer)[]) =>
   Buffer.concat(parts.map((part) => (typeof part === 'string' ? Buffer.from(part) : part)))
@@ -310,5 +310,53 @@ describe('embedded track reader', () => {
       vi.stubGlobal('fetch', async () => new Response(null, { status }))
       await expect(readEmbeddedTracks(proxyAccess, { name: 'film.mkv', sizeBytes: 16 })).rejects.toThrow(String(status))
     }
+  })
+})
+
+describe('how long a stored video runs [spec: downloads/tasks/archive/fake-film-saved-by-drive]', () => {
+  const lengthOf = async (bytes: Buffer, name: string) => {
+    const calls = serve(bytes)
+    return { length: await readVideoLengthMs(proxyAccess, { name, sizeBytes: bytes.length }), calls }
+  }
+  const float64 = (value: number) => {
+    const bytes = Buffer.alloc(8)
+    bytes.writeDoubleBE(value)
+    return bytes
+  }
+  const matroska = (...children: Buffer[]) =>
+    join(element(0x1a45dfa3, Buffer.alloc(4)), element(0x18538067, join(...children)), Buffer.alloc(64))
+  const box = (type: string, body: Buffer) => {
+    const size = Buffer.alloc(4)
+    size.writeUInt32BE(body.length + 8)
+    return join(size, type, body)
+  }
+  const mvhd = (timescale: number, ticks: number) => {
+    const body = Buffer.alloc(100)
+    body.writeUInt32BE(timescale, 12)
+    body.writeUInt32BE(ticks, 16)
+    return box('mvhd', body)
+  }
+
+  it('reads a Matroska file’s length by its own time scale', async () => {
+    const info = element(0x1549a966, join(uint(0x2ad7b1, 1_000_000), element(0x4489, float64(1_440_000))))
+    expect((await lengthOf(matroska(element(0xec, Buffer.alloc(20)), info), 'film.mkv')).length).toBe(1_440_000)
+  })
+
+  it('does not guess when a Matroska file gives no length', async () => {
+    const info = element(0x1549a966, uint(0x2ad7b1, 1_000_000))
+    expect((await lengthOf(matroska(info), 'film.mkv')).length).toBeNull()
+    expect((await lengthOf(matroska(element(0x1f43b675, Buffer.alloc(20)), info), 'film.mkv')).length).toBeNull()
+  })
+
+  it('reads an MP4 file’s length past its media data, without reading that data', async () => {
+    const media = 40 * 1024 * 1024
+    const bytes = join(box('ftyp', Buffer.alloc(8)), box('mdat', Buffer.alloc(media)), box('moov', mvhd(600, 864_000)))
+    const { length, calls } = await lengthOf(bytes, 'film.mp4')
+    expect(length).toBe(1_440_000)
+    expect(calls.reduce((sum, { start, end }) => sum + end - start + 1, 0)).toBeLessThan(media / 10)
+  })
+
+  it('reads nothing of a file that is no video container it knows', async () => {
+    expect(await lengthOf(Buffer.alloc(100), 'film.avi')).toEqual({ length: null, calls: [] })
   })
 })

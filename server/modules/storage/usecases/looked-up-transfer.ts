@@ -9,7 +9,7 @@ import type {
   StorageDeps,
   StorageGateway,
 } from '../ports'
-import { offerContent } from './instant-transfer'
+import { offerContent, type SavedFile } from './instant-transfer'
 import { checkLanding, type LandingCheck, type LandingDeps, landedRanges } from './landing-check'
 import { resolveStorageConfig } from './storages'
 import { requireStorageGateway, storedFileAccess } from './stored-files'
@@ -32,8 +32,6 @@ export function takesLookedUpHashes(gateway: StorageGateway, hashes: HashSet): b
   if (gateway.proveContent) return hashes.sha1 !== undefined
   return gateway.digests !== undefined && driveHashes(gateway.digests, hashes) !== null
 }
-
-export type SavedFile = { storageId: string; objectKey: string; fileId: string }
 
 export type LookedUpTransfer =
   | {

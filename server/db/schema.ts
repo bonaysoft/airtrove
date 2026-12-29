@@ -11,6 +11,7 @@ import {
   DOWNLOADER_KINDS,
   INDEXER_CHECK_KINDS,
   INDEXER_KINDS,
+  RELEASE_REFUSAL_REASONS,
   SHARE_TRANSFER_STATUSES,
 } from '@shared/types/acquisition'
 import { HEALTH_STATUSES } from '@shared/types/common'
@@ -469,6 +470,32 @@ export const releaseSearches = sqliteTable(
       .on(table.userId, table.expiresAt)
       .where(sql`${table.deletedAt} IS NULL`),
     index('release_searches_expires_idx').on(table.expiresAt),
+  ],
+)
+
+export const releaseRefusals = sqliteTable(
+  'release_refusals',
+  {
+    id: text('id').primaryKey(),
+    releaseKey: text('release_key').notNull(),
+    mediaKey: text('media_key').notNull(),
+    requestId: text('request_id').references((): AnySQLiteColumn => requests.id, { onDelete: 'cascade' }),
+    reason: text('reason', { enum: RELEASE_REFUSAL_REASONS }).notNull(),
+    fileMinutes: integer('file_minutes'),
+    filmMinutes: integer('film_minutes'),
+    expiresAt: integer('expires_at'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [
+    check('release_refusals_reason_check', oneOf(table.reason, RELEASE_REFUSAL_REASONS)),
+    uniqueIndex('release_refusals_request_release_live_idx')
+      .on(table.requestId, table.releaseKey)
+      .where(sql`${table.requestId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
+    uniqueIndex('release_refusals_media_release_live_idx')
+      .on(table.mediaKey, table.releaseKey)
+      .where(sql`${table.requestId} IS NULL AND ${table.deletedAt} IS NULL`),
   ],
 )
 

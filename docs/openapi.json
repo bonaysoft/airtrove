@@ -37838,6 +37838,27 @@
             "type": "integer",
             "minimum": 1,
             "description": "How long the song is, when its indexer says."
+          },
+          "probableFake": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "fileMinutes",
+              "filmMinutes"
+            ],
+            "description": "Present when this release was refused for this film before, because its video runs far shorter than the film.",
+            "properties": {
+              "fileMinutes": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "How long the video runs."
+              },
+              "filmMinutes": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "How long the film runs."
+              }
+            }
           }
         }
       },
@@ -44605,6 +44626,7 @@
               "not-on-target",
               "refused",
               "transfer-failed",
+              "far-shorter-than-film",
               null
             ]
           },
@@ -44729,6 +44751,7 @@
                   "not-on-target",
                   "refused",
                   "transfer-failed",
+                  "far-shorter-than-film",
                   null
                 ]
               }

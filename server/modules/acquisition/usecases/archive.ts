@@ -44,6 +44,7 @@ export type Refusal = Omit<LeftOutFile, 'path'>
 export interface ArchiveWork {
   readonly kind: 'movie' | 'series' | 'album' | 'book' | 'files'
   readonly accept: readonly FileClass[]
+  readonly isLengthChecked?: boolean
   readonly duplicates: 'refuse' | 'keep-first' | 'leave-out-all'
   // ! The resolved format wins over the file's own name (a CDN may call an mp3 `.data`).
   readonly resolvedFormat?: { readonly fileClass: FileClass; readonly contentType: string }

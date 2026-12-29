@@ -38,6 +38,7 @@ export function filmWork(film: Film): ArchiveWork & Film {
     kind: 'movie',
     ...film,
     accept: ['video'],
+    isLengthChecked: isLengthChecked(film),
     duplicates: 'keep-first',
     identify(files, directories) {
       const results: Identified[] = []
@@ -126,6 +127,10 @@ function partOf(path: string): number | null {
 }
 
 const SHORTEST_CHECKED_MINUTES = 40
+
+function isLengthChecked({ runtimeMinutes }: Film): boolean {
+  return Boolean(runtimeMinutes && runtimeMinutes >= SHORTEST_CHECKED_MINUTES)
+}
 
 // [spec: downloads/tasks/archive/fake-film-refused]
 function farShorterThanFilm({ runtimeMinutes }: Film, files: ArchiveCandidate[]): Refusal | null {

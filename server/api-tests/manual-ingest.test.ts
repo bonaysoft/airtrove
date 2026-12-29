@@ -275,6 +275,27 @@ describe('a release picked by hand is brought in only the way chosen', () => {
     vi.unstubAllGlobals()
   })
 
+  it('marks a release found to be a fake for this film, and leaves it to be chosen [spec: indexing/releases/fake-release-marked]', async () => {
+    const { releaseRefusalsRepo } = createDeps(runEnv)
+    const fake = { fileMinutes: 24, filmMinutes: 150 }
+    const refusal = { requestId: null, reason: 'far-shorter-than-film', fake, expiresAt: null } as const
+    const releaseKey = 'https://drive.uc.cn/s/share-transfer'
+    await releaseRefusalsRepo.record({ ...refusal, releaseKey, mediaKey: MOVIE_KEY })
+    await releaseRefusalsRepo.record({
+      ...refusal,
+      releaseKey: 'https://drive.uc.cn/s/share-instant',
+      mediaKey: 'tmdb:movie:1',
+    })
+    const { items } = await searchShares(admin)
+    expect(items).toHaveLength(3)
+    expect(items.filter((item) => item.probableFake)).toEqual([
+      expect.objectContaining({ title: 'Film 9003 (2026) 1080p WEB-DL H.264', probableFake: fake }),
+    ])
+    const requestId = await approvedRequest(member)
+    const releaseId = items.find((item) => item.probableFake)?.id ?? ''
+    expect((await attempt(admin, requestId, { releaseId, storageId: UC_ID })).status).toBe(201)
+  })
+
   it('lists shares and how each drive takes them without writing, and transfers or misses only the picked share [spec: requests/manual-ingest-chosen-only]', async () => {
     const requestId = await approvedRequest(member)
     const logged: unknown[][] = []

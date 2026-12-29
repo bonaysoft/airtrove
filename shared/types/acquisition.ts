@@ -115,6 +115,19 @@ export interface Torrent {
   resourceRefExpiresAt?: string
 }
 
+export const RELEASE_REFUSAL_REASONS = [
+  'no-matching-files',
+  'source-refused',
+  'torrent-stalled',
+  'far-shorter-than-film',
+] as const
+export type ReleaseRefusalReason = (typeof RELEASE_REFUSAL_REASONS)[number]
+
+export interface ProbableFake {
+  fileMinutes: number
+  filmMinutes: number
+}
+
 export interface TorrentFull extends Torrent {
   indexer: string
   origin?: ReleaseOrigin | null
@@ -133,6 +146,8 @@ export interface TorrentFull extends Torrent {
   tvdbId: number | null
   track?: string
   durationMs?: number
+  /** [spec: indexing/releases/fake-release-marked] */
+  probableFake?: ProbableFake
 }
 
 /** [spec: requests/manual-ingest-methods] */
@@ -213,6 +228,7 @@ export const SHARE_TRANSFER_FAILURES = [
   'not-on-target',
   'refused',
   'transfer-failed',
+  'far-shorter-than-film',
 ] as const
 export type ShareTransferFailure = (typeof SHARE_TRANSFER_FAILURES)[number]
 

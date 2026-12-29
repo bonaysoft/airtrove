@@ -3142,6 +3142,17 @@ function schemas() {
         tvdbId: { type: ['integer', 'null'] },
         track: { type: 'string', description: 'The song the release holds, when its indexer lists one song.' },
         durationMs: { type: 'integer', minimum: 1, description: 'How long the song is, when its indexer says.' },
+        probableFake: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['fileMinutes', 'filmMinutes'],
+          description:
+            'Present when this release was refused for this film before, because its video runs far shorter than the film.',
+          properties: {
+            fileMinutes: { type: 'integer', minimum: 0, description: 'How long the video runs.' },
+            filmMinutes: { type: 'integer', minimum: 1, description: 'How long the film runs.' },
+          },
+        },
       },
     },
     TorrentCollection: {

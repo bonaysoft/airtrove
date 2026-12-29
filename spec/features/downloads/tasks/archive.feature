@@ -43,6 +43,14 @@ Feature: Archiving downloads
     And a film in parts is judged by the length of all its parts together
     And a file whose length cannot be read, a film whose length is not known and a film under 40 minutes are stored as before
 
+  @downloads/tasks/archive/fake-film-saved-by-drive @unit
+  Scenario: A film a drive saved by itself is judged by its length before it is filed
+    Given a film that a drive saved without a node's upload, from a torrent's looked-up hash or from a share
+    When its length can be read from the drive and is less than half the film's
+    Then it is not filed, it is removed from a drive that can remove files, and the download or transfer fails saying how long the file and the film run
+    And a film whose length cannot be read is filed as before
+    And a torrent's film in parts is left to the node, which judges all its parts together
+
   @downloads/tasks/archive/fake-film-stored-anyway @web
   Scenario: An administrator stores a film that was refused as a fake
     Given a film download refused because its file is far shorter than the film

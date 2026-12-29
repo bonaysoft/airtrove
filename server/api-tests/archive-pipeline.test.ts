@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test'
 import { app } from '@server/app'
+import { createDeps } from '@server/composition'
 import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/download-resource-ref'
 import type { LeftOutFile } from '@shared/types/acquisition'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -26,7 +27,7 @@ function apiFetch(path: string, init?: RequestInit & { cookie?: string }) {
   return app.fetch(new Request(`https://app.test${path}`, { ...init, headers }), testEnv)
 }
 
-function stubUpstreams() {
+function stubUpstreams(film: { runtime?: number } = {}) {
   const originalFetch = globalThis.fetch
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init)
@@ -34,7 +35,7 @@ function stubUpstreams() {
     if (url.hostname === 'api.themoviedb.org') {
       if (url.pathname.includes('/genre/')) return Response.json({ genres: [] })
       if (url.pathname === '/3/movie/550')
-        return Response.json({ id: 550, title: 'Fight Club', release_date: '1999-10-15' })
+        return Response.json({ id: 550, title: 'Fight Club', release_date: '1999-10-15', ...film })
       if (url.pathname === '/3/tv/1399')
         return Response.json({ id: 1399, name: 'Game of Thrones', first_air_date: '2011-04-17' })
       return new Response('not found', { status: 404 })
@@ -131,7 +132,7 @@ type ManifestFile = { sourcePath: string; upload: { id: string; objectKey: strin
 
 async function finishRelease(
   instance: Instance,
-  release: { mediaKey: string; title: string; files: Array<{ path: string; sizeBytes: number }> },
+  release: { mediaKey: string; title: string; files: Array<{ path: string; sizeBytes: number; durationMs?: number }> },
 ) {
   const infoHash = Array.from(crypto.getRandomValues(new Uint8Array(20)), (byte) =>
     byte.toString(16).padStart(2, '0'),
@@ -187,6 +188,7 @@ async function finishRelease(
     }
   }
   const download = (await (await apiFetch(`/api/downloads/${id}`, { cookie: instance.cookie })).json()) as {
+    id: string
     status: string
     leftOutFiles: LeftOutFile[]
   }
@@ -250,6 +252,38 @@ describe('archive pipeline', () => {
       body: JSON.stringify({ acceptsShortFilm: true }),
     })
     expect(accepted.status).toBe(403)
+    instance.ws.close(1000, 'done')
+  })
+
+  it('remembers a fake film for every request, until an administrator stores it anyway [spec: indexing/releases/fake-release-passed-over]', async () => {
+    stubUpstreams({ runtime: 139 })
+    const instance = await configureInstance()
+    const { releaseRefusalsRepo } = createDeps(env)
+    const refusals = (mediaKey: string) => releaseRefusalsRepo.listFor({ mediaKey, requestId: null }, Date.now())
+    const title = 'Fight.Club.1999.2160p.WEB-FAKE'
+    const release = await finishRelease(instance, {
+      mediaKey: 'tmdb:movie:550',
+      title,
+      files: [{ path: `${title}/${title}.mkv`, sizeBytes: 900, durationMs: 24 * 60_000 }],
+    })
+    expect(release.status).toBe(409)
+    expect(await refusals('tmdb:movie:550')).toEqual([
+      expect.objectContaining({
+        releaseKey: expect.stringMatching(/^[0-9a-f]{40}$/u),
+        reason: 'far-shorter-than-film',
+        fake: { fileMinutes: 24, filmMinutes: 139 },
+        expiresAt: null,
+      }),
+    ])
+    expect(await refusals('tmdb:movie:551')).toEqual([])
+
+    const again = await apiFetch(`/api/downloads/${release.download.id}/retries`, {
+      cookie: instance.cookie,
+      method: 'POST',
+      body: JSON.stringify({ acceptsShortFilm: true }),
+    })
+    expect(again.status).toBe(201)
+    expect(await refusals('tmdb:movie:550')).toEqual([])
     instance.ws.close(1000, 'done')
   })
 

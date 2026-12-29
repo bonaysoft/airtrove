@@ -20,6 +20,8 @@ import {
   lookedUpShareSources,
   NoDownloaderSetUpError,
   pickTargetStorage,
+  refusalReasonOf,
+  releaseKey,
   requestOfFiledTransfer,
   resolveTorrentLinkMagnet,
   ShareIndexersNotConfiguredError,
@@ -80,7 +82,6 @@ export type { FulfilmentOutcome } from './kinds'
 export const DUE_BATCH = 20
 const START_RETRY_MS = 3_600_000
 const LOOKED_UP_SHARES_PER_SEARCH = 3
-export const REFUSAL_PASSES_OVER_MS = 7 * 24 * 3_600_000
 const ACTIVE_DOWNLOAD = new Set(['queued', 'submitting', 'submitted', 'submissionUnknown', 'running'])
 
 export interface RequestFulfilmentMessage {
@@ -275,40 +276,9 @@ async function settleDownload(deps: Deps, request: RequestRecord, releaseTitle: 
   }
 }
 
-const SOURCE_REFUSED = /\bhttp source returned (?:403|404|409|451)\b/
 const SOURCE_PASSING = /\bhttp source returned (?:410|502|503)\b/
 const RETRY_AFTER = /\bretry after (\d+)s\b/i
 const BROKEN_STREAM = /(?:stream error|INTERNAL_ERROR|GOAWAY|connection reset|unexpected EOF)/i
-const TORRENT_STALLED = /\btorrent stalled\b/
-const BTIH = /xt=urn:btih:([0-9a-f]{40})/i
-
-// [spec: indexing/releases/http-release-refused]
-function refusedRelease(error: string | null): boolean {
-  return error !== null && (error.includes('/problems/no-matching-files') || SOURCE_REFUSED.test(error))
-}
-
-// [spec: indexing/releases/stalled-release-passed-over]
-function stalledTorrent(error: string | null): boolean {
-  return error !== null && TORRENT_STALLED.test(error)
-}
-
-// [spec: indexing/releases/stalled-release-passed-over] [spec: indexing/releases/refused-video-release-passed-over]
-// [spec: indexing/releases/refusal-expires]
-function passedOver(download: DownloadRecord, now: number): boolean {
-  return (
-    download.status === 'failed' &&
-    (stalledTorrent(download.error) || refusedRelease(download.error)) &&
-    now - Date.parse(download.updatedAt) < REFUSAL_PASSES_OVER_MS
-  )
-}
-
-function downloadIdentity(download: DownloadRecord): string | null {
-  if (download.infoHash) return download.infoHash.toLowerCase()
-  const { resourceRef } = download
-  if (resourceRef.startsWith(HTTP_RELEASE_REF_PREFIX)) return resourceRef.slice(HTTP_RELEASE_REF_PREFIX.length)
-  const hash = BTIH.exec(download.spec.uri ?? '')?.[1] ?? BTIH.exec(resourceRef)?.[1]
-  return hash ? hash.toLowerCase() : null
-}
 
 // [spec: indexing/releases/http-release-passing-failure]
 function passingFailure(error: string, download: DownloadRecord | null): boolean {
@@ -339,7 +309,7 @@ export async function retryRefusedDownload(
     request.nextSearchAt !== null
   )
     return
-  if (refusedRelease(download.error) || stalledTorrent(download.error)) {
+  if (refusalReasonOf(download.error)) {
     await settleDownload(deps, request, null)
     return
   }
@@ -519,14 +489,11 @@ async function createView(deps: Deps, request: RequestRecord, now: number): Prom
 async function createRun(deps: Deps, env: Env, request: RequestRecord, now: number): Promise<FulfilmentRun> {
   const view = await createView(deps, request, now)
   const { rules } = view
-  const refused = new Set(
-    (await view.downloads()).flatMap((download) => {
-      const identity = passedOver(download, now) ? downloadIdentity(download) : null
-      return identity ? [identity] : []
-    }),
-  )
+  // [spec: indexing/releases/stalled-release-passed-over] [spec: indexing/releases/fake-release-passed-over]
+  const refusals = await deps.releaseRefusalsRepo.listFor({ mediaKey: request.mediaKey, requestId: request.id }, now)
+  const refused = new Set(refusals.map((refusal) => refusal.releaseKey))
   const candidates = (releases: IndexerSearchItem[]) =>
-    refused.size === 0 ? releases : releases.filter((release) => !refused.has(rejectionIdentity(release)))
+    refused.size === 0 ? releases : releases.filter((release) => !refused.has(releaseKey(release)))
   // [spec: requests/season-search-once]
   const pages: SearchPages = new Map()
   // [spec: requests/ingest-action-table] [spec: requests/cross-disk-instant]
@@ -879,10 +846,6 @@ async function startRelease(
       ...(pick.episodes ? { episodes: pick.episodes } : {}),
     },
   )
-}
-
-function rejectionIdentity(release: IndexerSearchItem): string {
-  return releaseMagnet(release)?.infoHash ?? release.id
 }
 
 async function settle(

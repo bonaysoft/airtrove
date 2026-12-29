@@ -169,3 +169,22 @@ export async function readMp4Tracks(file: RangeSample): Promise<EmbeddedTrack[] 
     throw error
   }
 }
+
+export async function readMp4Length(file: RangeSample): Promise<number | null> {
+  for await (const moov of boxes(file, { type: '', start: 0, end: file.size })) {
+    if (moov.type !== 'moov') continue
+    for await (const box of boxes(file, moov)) {
+      if (box.type !== 'mvhd') continue
+      const data = await file.read(box.start, Math.min(box.end - box.start, 32))
+      if (!data) return null
+      const isLong = data[0] === 1
+      if (data.length < (isLong ? 32 : 20)) return null
+      const timescale = data.readUInt32BE(isLong ? 20 : 12)
+      const ticks = isLong ? Number(data.readBigUInt64BE(24)) : data.readUInt32BE(16)
+      const isUnknown = !isLong && ticks === 0xffffffff
+      return timescale > 0 && ticks > 0 && !isUnknown ? Math.round((ticks * 1000) / timescale) : null
+    }
+    return null
+  }
+  return null
+}

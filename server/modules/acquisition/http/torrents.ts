@@ -9,6 +9,7 @@ import { analyzeIndexerRelease, getReleaseAvailabilityTier } from '@shared/relea
 import {
   type DownloadSearchTarget,
   type IndexerSearchItem,
+  type ProbableFake,
   RELEASE_SEARCH_STREAM_TYPE,
   type ReleaseFull,
   type Torrent,
@@ -26,6 +27,7 @@ import type { Deps } from '../usecases/deps'
 import { issueTorrentResourceRef, shareReleaseId } from '../usecases/download-resource-ref'
 import { type ManualSearchPage, searchIndexers, searchIndexersAtOnce } from '../usecases/indexers'
 import { shareSearchScope } from '../usecases/ingest-capabilities'
+import { releaseKey } from '../usecases/release-refusals'
 import { releaseSearchPlan } from '../usecases/release-search-plan'
 import type { AcquisitionEnv } from './env'
 
@@ -209,6 +211,7 @@ async function listedReleases(
   seen: Set<string>,
 ) {
   const listed = results.filter(input.protocol ? isListedShare : isListedRelease)
+  const fakes = await fakesOf(c.get('deps'), input.mediaKey)
   const serialized = await Promise.all(
     listed.map((item) =>
       serializeTorrent(
@@ -218,7 +221,12 @@ async function listedReleases(
         item,
         input.target,
         input.view,
-        { includeResourceRef: false, expiresAt, selfHref: (torrentId) => torrentHref(c, torrentId) },
+        {
+          includeResourceRef: false,
+          expiresAt,
+          selfHref: (torrentId) => torrentHref(c, torrentId),
+          fake: fakes.get(releaseKey(item)),
+        },
       ),
     ),
   )
@@ -227,6 +235,13 @@ async function listedReleases(
     seen.add(candidate.id)
     return [{ candidate, item: listed[index] }]
   })
+}
+
+// [spec: indexing/releases/fake-release-marked]
+async function fakesOf(deps: Deps, mediaKey: string | undefined): Promise<Map<string, ProbableFake>> {
+  if (parseTmdbMediaKey(mediaKey ?? '')?.kind !== 'movie') return new Map()
+  const refusals = await deps.releaseRefusalsRepo.listFor({ mediaKey: mediaKey as string, requestId: null }, Date.now())
+  return new Map(refusals.flatMap(({ releaseKey, fake }) => (fake ? [[releaseKey, fake]] : [])))
 }
 
 // [spec: indexing/search/manual-all-at-once]
@@ -405,7 +420,12 @@ export async function serializeTorrent(
   item: IndexerSearchItem,
   target: DownloadSearchTarget | undefined,
   view: 'compact' | 'full',
-  options: { includeResourceRef?: boolean; selfHref?: (torrentId: string) => string; expiresAt?: string } = {},
+  options: {
+    includeResourceRef?: boolean
+    selfHref?: (torrentId: string) => string
+    expiresAt?: string
+    fake?: ProbableFake
+  } = {},
 ): Promise<Torrent | ReleaseFull> {
   const normalized = target ? { ...item, downloadTarget: target } : item
   const issued = isShareRelease(item)
@@ -479,6 +499,7 @@ export async function serializeTorrent(
     tvdbId: item.tvdbId,
     ...(item.track ? { track: item.track } : {}),
     ...(item.durationMs ? { durationMs: item.durationMs } : {}),
+    ...(options.fake ? { probableFake: options.fake } : {}),
   }
 }
 

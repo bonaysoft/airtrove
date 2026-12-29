@@ -55,6 +55,21 @@ Feature: Fetching releases
     When the request is fulfilled again a week or more after that failure
     Then the release is judged again like any other, so a release refused by a mistake since fixed can be taken
 
+  @indexing/releases/fake-release-passed-over @unit
+  Scenario: A release found to be a fake is never chosen for that film again
+    Given a torrent, file or share refused because its video runs far shorter than the film
+    When any request for that film is fulfilled, however much later
+    Then the release is passed over, even when the failed download was deleted
+    And it can still be chosen for another film
+    And once an administrator stores it anyway it is judged like any other release again
+
+  @indexing/releases/fake-release-marked @api
+  Scenario: A release found to be a fake is marked in a search by hand
+    Given a release refused because its video runs far shorter than the film
+    When an administrator searches that film by hand
+    Then the release is marked as probably a fake, with how long the file and the film run
+    And it can still be chosen
+
   @indexing/releases/http-release-to-device @unit
   Scenario: A release served as a file downloads to the device through Airtrove
     Given a release an indexer serves as a file at a web link
