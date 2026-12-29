@@ -56,7 +56,12 @@ export function judgeReleases(
   })
   const rejections = [...counts].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count)
 
-  return { matched, verdicts, rejections }
+  return { matched: fakesLast(matched), verdicts, rejections }
+}
+
+// [spec: indexing/releases/fake-release-listed-last]
+export function fakesLast(items: ReleaseFull[]): ReleaseFull[] {
+  return [...items.filter((item) => !item.probableFake), ...items.filter((item) => item.probableFake)]
 }
 
 // [spec: requests/manual-ingest-methods]

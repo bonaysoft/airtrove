@@ -53,6 +53,7 @@ import { queryKeys } from '@/shared/lib/query-keys'
 import type { ReleaseSearchProgress, ShareSearchState } from '@/shared/lib/release-search'
 import {
   automaticDestination,
+  fakesLast,
   judgeReleases,
   type ReleaseVerdict,
   releaseIngestOffers,
@@ -254,14 +255,13 @@ function ReleaseSearchContent({
     () => new Set(selectReleases({ items, keyword, indexer, quality, sourceFilter }).map((item) => item.id)),
     [items, keyword, indexer, quality, sourceFilter],
   )
-  const allItems = useMemo(
-    () =>
-      sortReleases(
-        items.filter((item) => selectedIds.has(item.id)),
-        sort,
-      ),
-    [items, selectedIds, sort],
-  )
+  const allItems = useMemo(() => {
+    const sorted = sortReleases(
+      items.filter((item) => selectedIds.has(item.id)),
+      sort,
+    )
+    return sort === 'best' ? fakesLast(sorted) : sorted
+  }, [items, selectedIds, sort])
   const matchedItems = useMemo(
     () => (judged ? judged.matched.filter((item) => selectedIds.has(item.id)) : []),
     [judged, selectedIds],
@@ -1385,7 +1385,7 @@ function ReleaseRow({
                 {t('releaseProbablyFake')}
               </ReleaseTag>
             ) : null}
-            <ReleaseQualityTags analysis={analysis} />
+            <ReleaseQualityTags analysis={analysis} isFake={item.probableFake !== undefined} />
             <ReleaseSpecTags analysis={analysis} />
             {tab === 'matches' && verdict?.browserPlayable ? (
               <ReleaseTag className="border-primary/30 bg-primary/10 font-semibold text-primary">
@@ -1626,10 +1626,10 @@ function ingestFailureMessage(error: unknown, t: TFunction): string {
   return downloadActionError(error, t('ingestFailed'), t)
 }
 
-function ReleaseQualityTags({ analysis }: { analysis: IndexerReleaseAnalysis }) {
+function ReleaseQualityTags({ analysis, isFake }: { analysis: IndexerReleaseAnalysis; isFake: boolean }) {
   const { t } = useTranslation()
   const label =
-    analysis.source.tier === 'excellent' || analysis.source.tier === 'good'
+    !isFake && (analysis.source.tier === 'excellent' || analysis.source.tier === 'good')
       ? t('recommendedRelease')
       : analysis.source.tier === 'poor'
         ? t('lowQualityRelease')

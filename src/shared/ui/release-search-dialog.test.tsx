@@ -76,13 +76,19 @@ describe('ReleaseSearchDialog content', () => {
     expect(screen.getByText('No release passes your rules')).toBeInTheDocument()
   })
 
-  it('marks a release found to be a fake and still offers it', () => {
+  it('marks a known fake, lists it last and does not recommend it [spec: indexing/releases/fake-release-listed-last]', () => {
     mockDesktopMedia(true)
-    const fake: TorrentFull = { ...release, id: 'release-f', probableFake: { fileMinutes: 24, filmMinutes: 150 } }
-    const real: TorrentFull = { ...release, id: 'release-r', title: 'Test Movie 2026 1080p BluRay' }
+    const title = 'Test Movie 2026 1080p WEB-DL H.264'
+    const probableFake = { fileMinutes: 24, filmMinutes: 150 }
+    const fake: TorrentFull = { ...release, id: 'release-f', title: `${title} FAKE`, seeders: 900, probableFake }
+    const real: TorrentFull = { ...release, id: 'release-r', title: `${title} REAL`, seeders: 20 }
     renderReleaseSearchDialog({ items: [fake, real], loading: false, progress: null })
+    const titles = () => screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
+    expect(titles()).toEqual([real.title, fake.title])
     expect(screen.getAllByText('Probably a fake')).toHaveLength(1)
-    expect(screen.getByRole('heading', { name: fake.title })).toBeInTheDocument()
+    expect(screen.getAllByText('Recommended')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('tab', { name: /^All/ }))
+    expect(titles()).toEqual([real.title, fake.title])
   })
 
   it('names the sources that failed while others answered', () => {
