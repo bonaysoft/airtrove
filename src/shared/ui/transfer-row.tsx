@@ -143,7 +143,8 @@ export function TransferStatus({ task }: { task: Pick<TransferTask, 'status' | '
 
 function TransferNote({ note, message }: { note: string; message: string | null }) {
   const { t } = useTranslation()
-  if (!message || message === note) return <p className="line-clamp-2 wrap-anywhere">{note}</p>
+  if (!message || message === note)
+    return <p className={cn('wrap-anywhere', message === null && 'line-clamp-2')}>{note}</p>
   return (
     <details className="group">
       <summary

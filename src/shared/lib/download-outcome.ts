@@ -10,14 +10,20 @@ const CANCELED_BY_USER = 'Canceled by user.'
 
 const CAUSES: ReadonlyArray<{ pattern: RegExp; key: string; value?: 'status' }> = [
   { pattern: /There is already a different file at this location/u, key: 'locationTaken' },
-  { pattern: /capacity limit|storage-full/iu, key: 'storageFull' },
+  {
+    pattern: /capacity limit|storage-full|quota ?exceeded|drive is full|insufficient (?:storage|space)/iu,
+    key: 'storageFull',
+  },
   { pattern: new RegExp(`${DRIVE_REAUTHORIZATION_MESSAGE}|zpan-authorization`, 'u'), key: 'authorization' },
   { pattern: /The drive refused the operation/u, key: 'driveRefused' },
   { pattern: /The drive did not respond/u, key: 'driveSilent' },
   { pattern: /node-outdated|download node is too old/u, key: 'nodeOutdated' },
   { pattern: /canceled upload session/u, key: 'uploadCanceled' },
   { pattern: /storage rejected part \d+ with HTTP (\d{3})/u, key: 'partRefused', value: 'status' },
-  { pattern: /^upload: .*TLS handshake timeout/u, key: 'instanceUnreachable' },
+  {
+    pattern: /^upload: (?:submit manifest|open upload challenge): .*TLS handshake timeout/u,
+    key: 'instanceUnreachable',
+  },
   { pattern: /no-matching-files/u, key: 'noMatchingFiles' },
   { pattern: /http source returned (404|410)/u, key: 'sourceGone', value: 'status' },
   { pattern: /http source returned (\d{3})/u, key: 'sourceStatus', value: 'status' },

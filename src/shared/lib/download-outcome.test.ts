@@ -14,6 +14,7 @@ describe('why a download failed [spec: downloads/tasks/progress/failure-reason-s
       '同一位置已有',
     ],
     ['The drive refused the operation. (HTTP 400: 32003: capacity limit)', '空间不足'],
+    ['upload: a.mkv: storage rejected part 3 with HTTP 400: quotaExceeded: The drive is full.', '空间不足'],
     ['The drive needs to be authorized again.', '重新授权'],
     ['{"detail":"The drive refused the operation."}', '网盘拒绝'],
     ['{"type":"/problems/node-outdated"}', '版本过旧'],
@@ -37,6 +38,9 @@ describe('why a download failed [spec: downloads/tasks/progress/failure-reason-s
     expect(reason('upload: strange', 'storage-rejected')).toBe('存储拒绝了上传的文件。')
     expect(reason('download: strange')).toBe('download: strange')
     expect(reason('upload: failed with HTTP 500: {"detail":"Something new"}')).toBe('Something new')
+    expect(reason('upload: a.mkv: upload part 2/4: net/http: TLS handshake timeout', 'storage-rejected')).toBe(
+      '存储拒绝了上传的文件。',
+    )
     expect(reason('Canceled by user.')).toBeNull()
   })
 })
