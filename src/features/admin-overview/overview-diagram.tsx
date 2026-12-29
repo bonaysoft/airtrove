@@ -3,7 +3,8 @@ import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { AdminGlyph } from '@/features/admin/admin-glyphs'
-import { formatSpeed, fromNow } from '@/features/admin/admin-ui'
+import { fromNow } from '@/features/admin/admin-ui'
+import { formatSpeed } from '@/shared/lib/format-size'
 import './overview-diagram.css'
 
 type NodeId = 'members' | 'core' | 'metadata' | 'indexers' | 'downloads' | 'storage'
@@ -14,7 +15,7 @@ export interface DiagramNode {
   id: NodeId
   title: string
   to: string
-  status: { label: string; tone: Tone }
+  status: { label: ReactNode; tone: Tone }
 }
 
 export interface OverviewActivity {

@@ -145,6 +145,7 @@ export function createDownloadsRepo(db: Db): DownloadsRepo {
           status: downloads.status,
           value: count(),
           runningBps: sql<number>`sum(CASE WHEN ${downloads.status} = 'running' THEN ${downloads.downloadBps} ELSE 0 END)`,
+          runningUploadBps: sql<number>`sum(CASE WHEN ${downloads.status} = 'running' THEN ${downloads.storageUploadBps} ELSE 0 END)`,
         })
         .from(downloads)
         .where(and(eq(downloads.userId, userId), live()))
@@ -152,12 +153,14 @@ export function createDownloadsRepo(db: Db): DownloadsRepo {
       const counts: Partial<Record<DownloadStatus, number>> = {}
       let total = 0
       let downloadBps = 0
+      let storageUploadBps = 0
       for (const row of rows) {
         counts[row.status as DownloadStatus] = row.value
         total += row.value
         downloadBps += Number(row.runningBps ?? 0)
+        storageUploadBps += Number(row.runningUploadBps ?? 0)
       }
-      return { counts, total, downloadBps }
+      return { counts, total, downloadBps, storageUploadBps }
     },
     async update(userId, id, expectedUpdatedAt, patch) {
       const { spec, leftOutFiles: _leftOutFiles, ...values } = patch

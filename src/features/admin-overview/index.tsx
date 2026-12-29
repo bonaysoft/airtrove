@@ -3,15 +3,18 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { BrandMark } from '@/app/app-shell/app-sidebar'
-import { AdminBar, AdminMain, formatSize, formatSpeed, fromNow, storageCapacity } from '@/features/admin/admin-ui'
+import { storageUploadSpeed } from '@/features/admin/admin-nodes'
+import { AdminBar, AdminMain, fromNow, storageCapacity } from '@/features/admin/admin-ui'
 import { InstanceUpdate } from '@/features/admin/instance-update'
 import { listMembers, listNodeTasks } from '@/shared/api'
+import { formatSize } from '@/shared/lib/format-size'
 import { useAppRuntimeConfig, useIndexers, useMediaSources } from '@/shared/lib/hooks/use-admin-queries'
 import { useDownloaders } from '@/shared/lib/hooks/use-downloader-queries'
 import { useInstanceVersion } from '@/shared/lib/hooks/use-instance-version'
 import { useRunningNodeTasks } from '@/shared/lib/hooks/use-node-task-queries'
 import { useStorageScans, useStorages, useStorageUsage } from '@/shared/lib/hooks/use-storage-queries'
 import { queryKeys } from '@/shared/lib/query-keys'
+import { TransferSpeeds } from '@/shared/ui/transfer-row'
 import { type DiagramNode, type OverviewActivity, OverviewDiagram } from './overview-diagram'
 
 type QueryState = { isPending: boolean; isError: boolean }
@@ -67,24 +70,19 @@ export function AdminOverviewPage() {
         ])
       : setup)
 
-  const running = (tasks.data?.items ?? []).filter((task) => task.status === 'running')
-  const uploadBps = running.reduce(
-    (sum, task) =>
-      sum +
-      (task.stage === 'uploading' &&
-      enabledNodes.some((node) => node.id === task.downloaderId && node.healthStatus === 'online')
-        ? task.storageUploadBps
-        : 0),
-    0,
-  )
+  const online = new Set(enabledNodes.filter((node) => node.healthStatus === 'online').map((node) => node.id))
+  const uploadBps = storageUploadSpeed((tasks.data?.items ?? []).filter((task) => online.has(task.downloaderId)))
   const downloadBps = enabledNodes.reduce((sum, node) => sum + (node.activity?.downloadBps ?? 0), 0)
   const nodeHealth = healthStatus(enabledNodes.map((node) => node.healthStatus))
   const nodeStatus =
     queryStatus(downloaders) ??
     (!enabledNodes.length
       ? setup
-      : downloadBps > 0 && nodeHealth.tone !== 'error'
-        ? { label: formatSpeed(downloadBps), tone: 'active' as const }
+      : downloadBps + uploadBps > 0 && nodeHealth.tone !== 'error'
+        ? {
+            label: <TransferSpeeds downloadBps={downloadBps || null} uploadBps={uploadBps || null} />,
+            tone: 'active' as const,
+          }
         : nodeHealth)
   const quotas = (usage.data?.storages ?? [])
     .filter((report) => enabledStorages.some((storage) => storage.id === report.storageId))

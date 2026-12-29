@@ -763,7 +763,16 @@ describe('Music', () => {
       mediaKey: blueKey,
       stage: 'downloading',
       status: 'approved',
-      download: { id: 'd1', status: 'running', downloadedBytes: 40, totalBytes: 100 },
+      download: {
+        id: 'd1',
+        status: 'running',
+        stage: 'downloading',
+        downloadedBytes: 40,
+        storageUploadedBytes: 0,
+        totalBytes: 100,
+        downloadBps: 0,
+        storageUploadBps: 0,
+      },
     }
     server.use(
       http.get('/api/catalog/albums/:key', () =>
@@ -793,7 +802,16 @@ describe('Music', () => {
       mediaKey: blueKey,
       stage: 'searching',
       status: 'approved',
-      download: { id: 'd1', status: 'completed', downloadedBytes: 100, totalBytes: 100 },
+      download: {
+        id: 'd1',
+        status: 'completed',
+        stage: null,
+        downloadedBytes: 100,
+        storageUploadedBytes: 100,
+        totalBytes: 100,
+        downloadBps: 0,
+        storageUploadBps: 0,
+      },
     }
     let filed = false
     server.use(
@@ -833,7 +851,16 @@ describe('Music', () => {
       mediaKey: blueKey,
       stage: 'filing',
       status: 'approved',
-      download: { id: 'd1', status: 'completed', downloadedBytes: 100, totalBytes: 100 },
+      download: {
+        id: 'd1',
+        status: 'completed',
+        stage: null,
+        downloadedBytes: 100,
+        storageUploadedBytes: 100,
+        totalBytes: 100,
+        downloadBps: 0,
+        storageUploadBps: 0,
+      },
     }
     server.use(
       http.get('/api/catalog/albums/:key', () =>

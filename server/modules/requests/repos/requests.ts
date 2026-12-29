@@ -67,8 +67,12 @@ export function createRequestRows(db: Db): RequestRows {
           id: downloads.id,
           userId: downloads.userId,
           status: downloads.status,
+          stage: downloads.stage,
           downloadedBytes: downloads.downloadedBytes,
+          storageUploadedBytes: downloads.storageUploadedBytes,
           totalBytes: downloads.totalBytes,
+          downloadBps: downloads.downloadBps,
+          storageUploadBps: downloads.storageUploadBps,
           specJson: downloads.specJson,
           indexerId: downloads.indexerId,
           completedAt: downloads.completedAt,
@@ -530,8 +534,12 @@ function toRow(row: {
     id: string | null
     userId: string | null
     status: string | null
+    stage: string | null
     downloadedBytes: number | null
+    storageUploadedBytes: number | null
     totalBytes: number | null
+    downloadBps: number | null
+    storageUploadBps: number | null
     specJson: string | null
     indexerId: string | null
     completedAt: number | null
@@ -561,8 +569,12 @@ function toRow(row: {
             id: download.id,
             userId: download.userId,
             status: download.status as RequestDownloadRecord['status'],
+            stage: download.stage as RequestDownloadRecord['stage'],
             downloadedBytes: download.downloadedBytes ?? 0,
+            storageUploadedBytes: download.storageUploadedBytes ?? 0,
             totalBytes: download.totalBytes,
+            downloadBps: download.downloadBps ?? 0,
+            storageUploadBps: download.storageUploadBps ?? 0,
             title: readTitle(download.specJson),
             indexerId: download.indexerId,
             completedAt: download.completedAt,

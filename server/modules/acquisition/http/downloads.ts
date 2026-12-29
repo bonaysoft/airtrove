@@ -95,6 +95,7 @@ export function registerDownloadRoutes(routes: Hono<AcquisitionEnv>) {
         canceled: overview.counts.canceled ?? 0,
       },
       downloadBps: overview.downloadBps,
+      storageUploadBps: overview.storageUploadBps,
     })
   })
 

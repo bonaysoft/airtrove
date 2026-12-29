@@ -82,7 +82,7 @@ test('an administrator sees the connections, peers and file progress of a downlo
     .toBe(true)
 
   await page.goto(`/admin/downloaders?tab=tasks&task=${downloadId}`)
-  const detail = page.getByRole('complementary', { name: 'Task details' })
+  const detail = page.getByRole('dialog', { name: 'Task details' })
   await expect(detail.getByText(/^1 connection/)).toBeVisible()
   const peers = detail.getByRole('region', { name: 'Peers' })
   await expect(peers.getByText('Peers · 1')).toBeVisible()

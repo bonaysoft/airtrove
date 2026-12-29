@@ -174,6 +174,7 @@ describe('app navigation', () => {
         downloadBps: tasks
           .filter((task) => task.status === 'running')
           .reduce((sum, task) => sum + task.progress.downloadBps, 0),
+        storageUploadBps: 2048,
       }
     }
     server.use(
@@ -197,38 +198,32 @@ describe('app navigation', () => {
     const { router } = renderApp('/downloads')
 
     await screen.findByRole('heading', { level: 1, name: 'Downloads' })
-    const header = pageHeader('Downloads')
-    expect(await within(header).findByText('1 active · ↓ 512 B/s')).toBeInTheDocument()
-    const statuses = within(header).getByRole('group', { name: 'Status' })
+    const statuses = screen.getByRole('group', { name: 'Status' })
+    expect(await screen.findByText('2 KB/s')).toBeInTheDocument()
+    expect(screen.getAllByText('512 B/s')).toHaveLength(3)
     await waitFor(() =>
       expect(
         within(statuses)
           .getAllByRole('button')
           .map((button) => button.textContent),
-      ).toEqual(['All4', 'Downloading1', 'Paused0', 'Completed2', 'Failed1', 'Canceled0']),
+      ).toEqual(['All 4', 'In progress 1', 'Paused 0', 'Completed 2', 'Failed 1', 'Canceled 0']),
     )
-    expect(await screen.findAllByRole('article')).toHaveLength(4)
+    expect(await screen.findAllByRole('listitem', { name: /-/ })).toHaveLength(4)
 
     fireEvent.click(within(statuses).getByRole('button', { name: /^Completed/ }))
-    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(2))
+    await waitFor(() => expect(screen.getAllByRole('listitem', { name: /-/ })).toHaveLength(2))
     expect(router.state.location.search).toBe('?status=completed')
 
-    fireEvent.click(within(header).getByRole('button', { name: 'Clear completed' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear completed' }))
     await waitFor(() =>
-      expect(within(statuses).getByRole('button', { name: /^Completed/ })).toHaveTextContent('Completed0'),
+      expect(within(statuses).getByRole('button', { name: /^Completed/ })).toHaveTextContent('Completed 0'),
     )
     expect(deleted.sort()).toEqual(['completed-1', 'completed-2'])
-    expect(within(statuses).getByRole('button', { name: /^All/ })).toHaveTextContent('All2')
-    expect(screen.queryAllByRole('article')).toHaveLength(0)
-    expect(within(header).getByRole('button', { name: 'Clear completed' })).toBeDisabled()
+    expect(within(statuses).getByRole('button', { name: /^All/ })).toHaveTextContent('All 2')
+    expect(screen.queryAllByRole('listitem', { name: /-/ })).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Clear completed' })).not.toBeInTheDocument()
   })
 })
-
-function pageHeader(title: string) {
-  const header = screen.getByRole('heading', { level: 1, name: title }).closest('header')
-  if (!header) throw new Error(`Expected the ${title} page header.`)
-  return header
-}
 
 function menuGroups(menu: HTMLElement) {
   return Array.from(menu.querySelectorAll('[data-nav-group-label]'), (label) => label.textContent)

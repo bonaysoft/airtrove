@@ -35,6 +35,12 @@ Feature: Download nodes
     Then the online node shows its speed, its running downloads, what it downloaded this week, and each title it is downloading with progress and time left
     And the offline node says which node new downloads go to while it is away, how many wait for it, and that its version is old, with the command to update it
 
+  @downloads/nodes/storage-upload-speed @web
+  Scenario: A node's card tells its upload to storages from what it seeds to other downloaders
+    Given an online node uploading a finished download to a storage while it seeds others
+    When an administrator opens Admin › Downloads
+    Then its upload speed is the speed into the storage, and its seeding speed is shown apart, by that name
+
   @downloads/nodes/rename-and-remove @web
   Scenario: An administrator renames a node, and removing one asks first
     Given a node on Admin › Downloads

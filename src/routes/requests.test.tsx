@@ -448,6 +448,35 @@ describe('requests', () => {
     expect(within(rejected).getByText('Administrator: No good release yet')).toBeInTheDocument()
   })
 
+  it('shows how much of a request’s files is uploaded once the download has finished [spec: requests/upload-progress-shown]', async () => {
+    const api = serveRequests([
+      requestFixture({
+        id: 'request-uploading',
+        title: 'Avengers',
+        mediaKey: 'tmdb:movie:299534',
+        status: 'approved',
+        download: {
+          id: 'download-1',
+          status: 'running',
+          stage: 'uploading',
+          downloadedBytes: 1000,
+          storageUploadedBytes: 400,
+          totalBytes: 1000,
+          downloadBps: 0,
+          storageUploadBps: 50,
+        },
+      }),
+    ])
+    api.as('user')
+    renderApp('/requests', { role: 'user' })
+
+    const card = await screen.findByRole('listitem', { name: 'Avengers' })
+    expect(card).toHaveTextContent('Uploading 40%')
+    expect(card).toHaveTextContent('400 / 1,000 B · 50 B/s')
+    expect(within(card).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40')
+    expect(card).not.toHaveTextContent('100%')
+  })
+
   it('groups my requests by where they stand, with progress and Play now while downloading [spec: requests/my-requests]', async () => {
     const api = serveRequests([
       requestFixture({
@@ -455,7 +484,16 @@ describe('requests', () => {
         title: 'Avengers',
         mediaKey: 'tmdb:movie:299534',
         status: 'approved',
-        download: { id: 'download-1', status: 'running', downloadedBytes: 640, totalBytes: 1000 },
+        download: {
+          id: 'download-1',
+          status: 'running',
+          stage: 'downloading',
+          downloadedBytes: 640,
+          storageUploadedBytes: 0,
+          totalBytes: 1000,
+          downloadBps: 0,
+          storageUploadBps: 0,
+        },
       }),
       requestFixture({
         id: 'request-waiting',
@@ -487,7 +525,7 @@ describe('requests', () => {
     await waitFor(() => expect(within(tabs).getByRole('button', { name: /On the way/ })).toHaveTextContent('2'))
 
     expect(waiting).toHaveTextContent('No release passes the rules')
-    expect(downloading).toHaveTextContent('640 B / 1000 B')
+    expect(downloading).toHaveTextContent('640 / 1,000 B')
     expect(screen.queryByRole('button', { name: 'List' })).toBeNull()
     expect(within(grid).queryAllByRole('button')).toEqual([])
 

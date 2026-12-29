@@ -51,6 +51,7 @@ export interface DownloadOverview {
   counts: Partial<Record<DownloadStatusFilterOption, number>>
   activeCount: number | null
   downloadBps: number | null
+  storageUploadBps: number | null
 }
 
 export function useDownloadOverview(list: { updatedAt: number }): DownloadOverview {
@@ -76,6 +77,7 @@ export function useDownloadOverview(list: { updatedAt: number }): DownloadOvervi
     counts,
     activeCount: overview.data ? (counts.running ?? 0) : null,
     downloadBps: overview.data?.downloadBps ?? null,
+    storageUploadBps: overview.data?.storageUploadBps ?? null,
   }
 }
 

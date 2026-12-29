@@ -141,14 +141,14 @@ test('a finished and a refused download list the files they left out, each with 
     await page.addInitScript((chosen) => window.localStorage.setItem('language', chosen), language)
     await page.goto('/downloads')
     const listName = language === 'en-US' ? 'Files left out' : '未归档的文件'
-    const finished = page.locator('article').filter({ hasText: summary })
+    const finished = page.locator('details').filter({ hasText: summary })
     await finished.getByText(summary).click()
     const files = finished.getByRole('list', { name: listName }).getByRole('listitem')
     await expect(files).toHaveCount(2)
     await expect(files.filter({ hasText: `${RELEASE}/Sample/sample.mkv` })).toContainText(sample)
     await expect(files.filter({ hasText: `${RELEASE}/${RELEASE}.nfo` })).toContainText(info)
 
-    const refusedCard = page.locator('article').filter({ hasText: refusedSummary })
+    const refusedCard = page.locator('details').filter({ hasText: refusedSummary })
     await refusedCard.getByText(refusedSummary).click()
     const refusedItems = refusedCard.getByRole('list', { name: listName }).getByRole('listitem')
     await expect(refusedItems).toHaveCount(1)

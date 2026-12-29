@@ -80,6 +80,13 @@ Feature: Progress and live following
     When a member looks at the download
     Then it shows the share of the file uploaded, not the share downloaded
 
+  @downloads/tasks/progress/both-transfers-shown @web
+  Scenario: A running download shows its download and its upload in the same way everywhere
+    Given a download its node is still downloading, and another it has downloaded and is uploading to its storage
+    When an administrator looks at them under Admin › Downloads, on a node's card, in the task list or in a task's details, or a member on the Downloads page
+    Then the first shows its download's share, speed, bytes and time left
+    And the second shows the same of its upload, on the same bar over the finished download, in a colour of its own
+
 
   @downloads/tasks/progress/unchanged-progress-ignored @api
   Scenario: A progress report that changes nothing is neither stored nor announced

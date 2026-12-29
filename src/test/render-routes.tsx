@@ -126,6 +126,7 @@ export function renderRoutes(
         HttpResponse.json({
           counts: { all: 0, running: 0, paused: 0, completed: 0, failed: 0, canceled: 0 },
           downloadBps: 0,
+          storageUploadBps: 0,
         }),
       ),
     )

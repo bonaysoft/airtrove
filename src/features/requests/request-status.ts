@@ -8,7 +8,7 @@ import relativeTime from 'dayjs/plugin/relativeTime'
 import { authorPath, bookPath } from '@/features/books/book-format'
 import { albumPath, artistPath, songPath } from '@/features/music/music-format'
 import { ApiError } from '@/shared/api'
-import { requestProgress } from '@/shared/lib/hooks/use-request-queries'
+import { requestProgress, requestTransfer } from '@/shared/lib/hooks/use-request-queries'
 
 dayjs.extend(relativeTime)
 
@@ -73,7 +73,10 @@ export function requestLine(request: RequestSummary, t: Translate, language: str
       return t('requestLineFailed')
     case 'downloading': {
       const progress = requestProgress(request)
-      return progress === null ? t('requestLineArriving') : t('requestLineArrivingPercent', { percent: progress })
+      if (progress === null) return t('requestLineArriving')
+      return t(requestTransfer(request)?.uploading ? 'requestLineUploadingPercent' : 'requestLineArrivingPercent', {
+        percent: progress,
+      })
     }
     case 'filing':
       return t('requestLineFiling')

@@ -10,6 +10,7 @@ import { SidebarButton } from '@/app/app-shell/sidebar-drawer'
 import { TopBar } from '@/app/app-shell/top-bar'
 import { TopbarActions } from '@/app/app-shell/topbar-actions'
 import { dateLocale } from '@/features/requests/request-status'
+import { formatSize } from '@/shared/lib/format-size'
 import { cn } from '@/shared/lib/utils'
 
 dayjs.extend(relativeTime)
@@ -219,35 +220,6 @@ export function CapacityLegend({ usage, sizes = false }: { usage?: StorageUsage;
   )
 }
 
-const SIZE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'] as const
-
-function sizeUnit(bytes: number): number {
-  let unit = 0
-  while (unit < SIZE_UNITS.length - 1 && bytes >= 1024 ** (unit + 1)) unit += 1
-  return unit
-}
-
-function sizeAmount(bytes: number, unit: number): string {
-  const value = bytes / 1024 ** unit
-  const digits = unit === 0 || value >= 100 ? 0 : value >= 1 ? 1 : 2
-  return Number(value.toFixed(digits)).toLocaleString('en-US', { maximumFractionDigits: digits })
-}
-
-export function formatSize(bytes: number): string {
-  const unit = sizeUnit(Math.max(0, bytes))
-  return `${sizeAmount(Math.max(0, bytes), unit)} ${SIZE_UNITS[unit]}`
-}
-
-export function formatSizeLike(bytes: number, like: number): string {
-  const unit = sizeUnit(Math.max(0, like))
-  return `${sizeAmount(Math.max(0, bytes), unit)} ${SIZE_UNITS[unit]}`
-}
-
-export function formatSizeOf(used: number, total: number): string {
-  const unit = sizeUnit(total)
-  return `${sizeAmount(Math.max(0, used), unit)} / ${sizeAmount(total, unit)} ${SIZE_UNITS[unit]}`
-}
-
 export function formatTraffic(bytes: number): string {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
   let value = Math.max(0, bytes)
@@ -257,10 +229,6 @@ export function formatTraffic(bytes: number): string {
     unit += 1
   }
   return `${Number.isInteger(value) ? value : value.toFixed(1)} ${units[unit]}`
-}
-
-export function formatSpeed(bytesPerSecond: number): string {
-  return `${formatSize(bytesPerSecond)}/s`
 }
 
 export function spokenDay(value: string, t: Translate, language: string): string {

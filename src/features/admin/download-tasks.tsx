@@ -12,11 +12,12 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { AdminGlyph } from '@/features/admin/admin-glyphs'
-import { minutesLeft, nodeName, progressPercent, taskName } from '@/features/admin/admin-nodes'
-import { adminButtonClass, adminButtonLightClass, formatSize, formatSpeed, spokenDay } from '@/features/admin/admin-ui'
+import { nodeName, taskName } from '@/features/admin/admin-nodes'
+import { adminButtonClass, adminButtonLightClass, spokenDay } from '@/features/admin/admin-ui'
 import { listMembers } from '@/shared/api'
-import { downloadActionError, failureText, peersLabel } from '@/shared/lib/download-labels'
+import { downloadActionError, failureText } from '@/shared/lib/download-labels'
 import { episodeWatchPath } from '@/shared/lib/episode-play'
+import { formatSize } from '@/shared/lib/format-size'
 import { useDownloaders } from '@/shared/lib/hooks/use-downloader-queries'
 import { useIsMobile } from '@/shared/lib/hooks/use-mobile'
 import {
@@ -29,6 +30,7 @@ import {
   useRetryNodeTask,
 } from '@/shared/lib/hooks/use-node-task-queries'
 import { queryKeys } from '@/shared/lib/query-keys'
+import { movingFirst } from '@/shared/lib/transfer'
 import { cn } from '@/shared/lib/utils'
 import {
   DropdownMenu,
@@ -38,8 +40,16 @@ import {
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetTitle } from '@/shared/ui/sheet'
-
-type Translate = (key: string, options?: Record<string, unknown>) => string
+import {
+  sizeLabel,
+  TransferArt,
+  TransferList,
+  TransferProgress,
+  TransferRow,
+  TransferSkeleton,
+  TransferSpeeds,
+  transferListClass,
+} from '@/shared/ui/transfer-row'
 
 export interface TaskFilters {
   group: DownloadTaskGroup | null
@@ -70,7 +80,6 @@ export function TasksTab({
   const pages = tasks.data?.pages ?? []
   const items = pages.flatMap((page) => page.items)
   const counts = pages[0]?.counts
-  const selectedId = filters.selected ?? (isMobile ? null : (items[0]?.id ?? null))
 
   useEffect(() => {
     if (tasks.error) toast.error(tasks.error instanceof Error ? tasks.error.message : t('nodeTasksLoadFailed'))
@@ -116,57 +125,38 @@ export function TasksTab({
           onChange={(requesterId) => onChange({ requesterId, selected: null })}
         />
       </div>
-      <div className="grid items-start gap-[18px] lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="overflow-hidden rounded-2xl border border-line bg-ground-raise">
-          <div className="grid grid-cols-[36px_minmax(0,1fr)] gap-3.5 border-line border-b px-4 py-2.5 font-semibold text-[12px] text-ink-3 sm:grid-cols-[36px_minmax(0,1fr)_150px_90px]">
-            <span />
-            <span>{t('nodeTasksColumnResource')}</span>
-            <span className="max-sm:hidden">{t('nodeTasksColumnProgress')}</span>
-            <span className="text-right max-sm:hidden">{t('nodeTasksColumnSpeed')}</span>
-          </div>
-          {tasks.isLoading ? <p className="px-4 py-6 text-[14px] text-ink-3">{t('loading')}</p> : null}
-          {tasks.isSuccess && items.length === 0 ? (
-            <p className="px-4 py-6 text-[14px] text-ink-3">{t('nodeTasksEmpty')}</p>
-          ) : null}
-          <ul>
-            {items.map((task) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                selected={task.id === selectedId}
-                onSelect={() => onChange({ selected: task.id })}
-              />
-            ))}
-          </ul>
-          {tasks.hasNextPage ? (
-            <div className="border-line border-t p-3 text-center">
-              <button
-                type="button"
-                className={adminButtonClass}
-                disabled={tasks.isFetchingNextPage}
-                onClick={() => void tasks.fetchNextPage()}
-              >
-                {t('loadMore')}
-              </button>
-            </div>
-          ) : null}
-        </div>
-        {isMobile ? (
-          <Sheet open={selectedId !== null} onOpenChange={(open) => (open ? null : onChange({ selected: null }))}>
-            <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto bg-ground-raise p-[18px]">
-              <SheetTitle className="sr-only">{t('nodeTasksDetail')}</SheetTitle>
-              {selectedId ? <TaskDetail id={selectedId} nodes={nodes.data ?? []} /> : null}
-            </SheetContent>
-          </Sheet>
-        ) : selectedId ? (
-          <aside
-            aria-label={t('nodeTasksDetail')}
-            className="sticky top-5 rounded-2xl border border-line bg-ground-raise p-[18px]"
+      {tasks.isLoading ? <TransferSkeleton /> : null}
+      {tasks.isSuccess && items.length === 0 ? (
+        <p className="py-16 text-center text-[15px] text-ink-3">{t('nodeTasksEmpty')}</p>
+      ) : null}
+      {items.length > 0 ? (
+        <TransferList className={transferListClass}>
+          {movingFirst(items).map((task) => (
+            <TaskRow key={task.id} task={task} onOpen={() => onChange({ selected: task.id })} />
+          ))}
+        </TransferList>
+      ) : null}
+      {tasks.hasNextPage ? (
+        <div className="mt-6 text-center">
+          <button
+            type="button"
+            className={adminButtonClass}
+            disabled={tasks.isFetchingNextPage}
+            onClick={() => void tasks.fetchNextPage()}
           >
-            <TaskDetail id={selectedId} nodes={nodes.data ?? []} />
-          </aside>
-        ) : null}
-      </div>
+            {t('loadMore')}
+          </button>
+        </div>
+      ) : null}
+      <Sheet open={filters.selected !== null} onOpenChange={(open) => (open ? null : onChange({ selected: null }))}>
+        <SheetContent
+          side={isMobile ? 'bottom' : 'right'}
+          className="overflow-y-auto bg-ground-raise p-5 data-[side=bottom]:max-h-[88vh] data-[side=bottom]:rounded-t-2xl data-[side=right]:sm:w-[400px] data-[side=right]:sm:max-w-[400px]"
+        >
+          <SheetTitle className="sr-only">{t('nodeTasksDetail')}</SheetTitle>
+          {filters.selected ? <TaskDetail id={filters.selected} nodes={nodes.data ?? []} /> : null}
+        </SheetContent>
+      </Sheet>
     </>
   )
 }
@@ -209,98 +199,31 @@ function FilterMenu({
   )
 }
 
-function TaskRow({ task, selected, onSelect }: { task: AdminDownloadTask; selected: boolean; onSelect: () => void }) {
+function TaskRow({ task, onOpen }: { task: AdminDownloadTask; onOpen: () => void }) {
   const { t, i18n } = useTranslation()
   const group = downloadTaskGroup(task.status)
-  const progress = group === 'completed' ? 100 : (progressPercent(task) ?? 0)
-  const meta = [task.request?.grade, task.totalBytes ? formatSize(task.totalBytes) : null].filter(Boolean).join(' · ')
-  return (
-    <li className="border-line border-t first:border-t-0">
-      <button
-        type="button"
-        aria-pressed={selected}
-        onClick={onSelect}
-        className="grid w-full grid-cols-[36px_minmax(0,1fr)] items-center gap-3.5 px-4 py-3 text-left hover:bg-glass aria-pressed:bg-glass-hover sm:grid-cols-[36px_minmax(0,1fr)_150px_90px]"
-      >
-        <Poster url={task.work?.imageUrl ?? null} className="h-[54px] w-9 rounded-[5px]" />
-        <div className="min-w-0">
-          <b className="block truncate font-semibold text-[14px] text-ink">
-            {taskName(task)}
-            {meta ? <span className="font-medium text-ink-3"> · {meta}</span> : null}
-          </b>
-          <code className="mt-1 block truncate font-medium font-mono text-[11px] text-ink-3">{task.name}</code>
-          <div className="mt-1.5 sm:hidden">
-            <TaskProgress task={task} progress={progress} t={t} language={i18n.language} />
-          </div>
-        </div>
-        <div className="max-sm:hidden">
-          <TaskProgress task={task} progress={progress} t={t} language={i18n.language} />
-        </div>
-        <div className="text-right text-[12px] text-ink-2 tabular-nums max-sm:hidden">
-          {task.status === 'running' ? formatSpeed(task.downloadBps) : '—'}
-          <small className="block truncate text-ink-3">{task.downloaderName}</small>
-        </div>
-      </button>
-    </li>
-  )
-}
-
-function TaskProgress({
-  task,
-  progress,
-  t,
-  language,
-}: {
-  task: AdminDownloadTask
-  progress: number
-  t: Translate
-  language: string
-}) {
-  const group = downloadTaskGroup(task.status)
-  return (
-    <div className="text-[12px] text-ink-2 tabular-nums">
-      {progressLine(task, t, language)}
-      <div className="mt-1.5 h-[3px] rounded-sm bg-ink/12">
-        <i
-          className={cn(
-            'block h-full rounded-sm',
-            group === 'completed' ? 'bg-ready' : group === 'failed' ? 'bg-danger' : 'bg-in-flight',
-          )}
-          style={{ width: `${progress}%` }}
-        />
-      </div>
-    </div>
-  )
-}
-
-function progressLine(task: AdminDownloadTask, t: Translate, language: string): ReactNode {
-  const group = downloadTaskGroup(task.status)
-  if (group === 'completed') {
-    return `${t('nodeTaskStatus_completed')} · ${spokenDay(task.completedAt ?? task.updatedAt, t, language)}`
+  const meta = [task.request?.grade, task.downloaderName]
+  if (group === 'active') {
+    return <TransferRow task={task} title={taskName(task)} meta={meta} work={task.work} onOpen={onOpen} />
   }
-  if (group === 'failed') {
-    return (
-      <span className="text-danger">{t(`nodeTaskStatus_${task.status === 'canceled' ? 'canceled' : 'failed'}`)}</span>
-    )
-  }
-  if (group === 'queued') return t('nodeTaskStatus_queued')
-  if (task.status === 'paused' || task.status === 'pausing') return t('nodeTaskStatus_paused')
-  const percent = progressPercent(task)
-  const minutes = minutesLeft(task)
-  return [
-    percent === null ? null : `${Math.floor(percent)}%`,
-    task.stage === 'uploading' ? t('nodeTaskStage_uploading') : minutes ? t('overviewEta', { count: minutes }) : null,
-    peersLabel(task, t),
-  ]
-    .filter(Boolean)
-    .join(' · ')
-}
-
-function Poster({ url, className }: { url: string | null; className: string }) {
-  return url ? (
-    <img src={url} alt="" className={cn('object-cover', className)} />
-  ) : (
-    <span className={cn('bg-glass', className)} aria-hidden="true" />
+  return (
+    <TransferRow
+      task={task}
+      title={taskName(task)}
+      meta={[task.request?.grade, sizeLabel(task.totalBytes), task.downloaderName]}
+      work={task.work}
+      onOpen={onOpen}
+      outcomeHint={task.error ?? undefined}
+      outcome={
+        task.status === 'canceled'
+          ? t('nodeTaskStatus_canceled')
+          : group === 'failed'
+            ? (failureText(task.failureCode, task.error, t) ?? t('nodeTaskStatus_failed'))
+            : group === 'completed'
+              ? spokenDay(task.completedAt ?? task.updatedAt, t, i18n.language)
+              : null
+      }
+    />
   )
 }
 
@@ -330,23 +253,34 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
         ? 'canceled'
         : group
   return (
-    <div className="flex flex-col gap-3.5">
-      <div className="flex gap-3">
-        <Poster url={task.work?.imageUrl ?? null} className="h-[78px] w-[52px] shrink-0 rounded-md" />
+    <div className="flex flex-col gap-4">
+      <div className="flex gap-3 pr-10">
+        <TransferArt work={task.work} className="w-12 self-start rounded-md" />
         <div className="min-w-0">
-          <b className="block font-semibold text-[15px] text-ink">{taskName(task)}</b>
-          <small className="mt-1 block text-[12px] text-ink-3">
-            <span className={STATUS_TONE[group]}>● {t(`nodeTaskStatus_${statusKey}`)}</span>
+          <h3 className="font-semibold text-[15px] text-ink leading-5 wrap-anywhere">{taskName(task)}</h3>
+          <p className="mt-0.5 text-[12px] text-ink-3">
+            <span className={STATUS_TONE[group]}>{t(`nodeTaskStatus_${statusKey}`)}</span>
             {meta ? ` · ${meta}` : null}
-          </small>
-          <small className="mt-1 block text-[12px] text-ink-3">
+          </p>
+          <p className="mt-0.5 text-[12px] text-ink-3">
             {t('nodeTaskRequestedBy', {
               name: task.requester.name,
               when: spokenDay(task.createdAt, t, i18n.language),
             })}
-          </small>
+          </p>
         </div>
       </div>
+      {group === 'active' ? (
+        <div className="text-[13px]">
+          <TransferSpeeds
+            downloadBps={task.stage === 'uploading' ? null : task.downloadBps}
+            uploadBps={task.stage === 'uploading' ? task.storageUploadBps : null}
+          />
+          <div className="mt-2">
+            <TransferProgress task={task} name={taskName(task)} />
+          </div>
+        </div>
+      ) : null}
       {task.error ? (
         <p className="text-[13px] text-danger" title={task.error}>
           {failureText(task.failureCode, task.error, t)}
@@ -368,12 +302,6 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
         ) : null}
         {task.request?.indexer ? <Row label={t('nodeTaskSource')}>{task.request.indexer}</Row> : null}
         <Row label={t('nodeTaskNode')}>{node ? nodeName(node, t) : task.downloaderName}</Row>
-        {group === 'active' ? (
-          <Row label={t('nodeTaskSpeed')}>
-            ↓ {formatSpeed(task.downloadBps)} · ↑ {formatSpeed(task.storageUploadBps)}
-            <small className="block text-[12px] text-ink-3">{t('nodeTaskSpeedHint')}</small>
-          </Row>
-        ) : null}
         {task.live ? (
           <Row label={t('nodeTaskConnections')}>
             {[
@@ -467,7 +395,7 @@ function LivePeers({ live }: { live: AdminDownloadTaskLive }) {
               <small className="block text-ink-3">{peer.client ?? t('nodeTaskPeerUnknownClient')}</small>
             </span>
             <span className="flex-none text-right text-ink-3">
-              ↓ {formatSpeed(peer.downloadBps)} · ↑ {formatSpeed(peer.uploadBps)}
+              <TransferSpeeds downloadBps={peer.downloadBps} uploadBps={peer.uploadBps} />
               <small className="block">{Math.floor(peer.progress * 100)}%</small>
             </span>
           </div>

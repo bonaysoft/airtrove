@@ -34,7 +34,16 @@ type RequestBody = {
   title: string
   rejectionReason: string | null
   requester: { id: string; name: string }
-  download?: { id: string; status: string; downloadedBytes: number; totalBytes: number | null } | null
+  download?: {
+    id: string
+    status: string
+    stage: string | null
+    downloadedBytes: number
+    storageUploadedBytes: number
+    totalBytes: number | null
+    downloadBps: number
+    storageUploadBps: number
+  } | null
 }
 
 function api(path: string, session: Session, init: RequestInit = {}, runEnv: typeof testEnv = testEnv) {
@@ -789,7 +798,17 @@ describe('requests API', () => {
     const { uploadToken } = JSON.parse(await assigned) as { uploadToken: string }
 
     const inProgress = (await (await api(`/api/requests/${asked.id}?include=download`, alice)).json()) as RequestBody
-    expect(inProgress).toMatchObject({ status: 'approved', download: { id: download.id, status: 'submitted' } })
+    expect(inProgress).toMatchObject({
+      status: 'approved',
+      download: {
+        id: download.id,
+        status: 'submitted',
+        stage: 'downloading',
+        storageUploadedBytes: 0,
+        downloadBps: 0,
+        storageUploadBps: 0,
+      },
+    })
 
     const uploaded = await app.fetch(
       new Request(`https://app.test/api/downloads/${download.id}/manifest`, {

@@ -29,7 +29,7 @@ import { STORAGE_SPACE_WAIT_MS } from './storage-routing'
 
 describe('unified download management', () => {
   it('reads the caller’s download overview from the repo', async () => {
-    const overview = { counts: { running: 2 }, total: 5, downloadBps: 200 }
+    const overview = { counts: { running: 2 }, total: 5, downloadBps: 200, storageUploadBps: 90 }
     const deps = {
       downloadsRepo: { overview: vi.fn(async () => overview) },
     } as unknown as Deps
