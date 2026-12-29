@@ -78,6 +78,7 @@ async function createUploadDeps() {
     stage: 'downloading',
     downloadedBytes: 100,
     storageUploadedBytes: 0,
+    checkedBytes: null,
     totalBytes: 100,
     downloadBps: 0,
     storageUploadBps: 0,

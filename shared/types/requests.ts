@@ -79,6 +79,7 @@ export interface RequestDownload {
   stage: 'downloading' | 'uploading' | null
   downloadedBytes: number
   storageUploadedBytes: number
+  checkedBytes: number | null
   totalBytes: number | null
   downloadBps: number
   storageUploadBps: number

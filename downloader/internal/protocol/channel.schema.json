@@ -1338,6 +1338,13 @@
         },
         "storageUploadSpeed": {
           "$ref": "#/$defs/Aria2Number"
+        },
+        "checkedLength": {
+          "description": "How much of the finished download the node has read to prove it to a storage that may already hold it. Present only while it does so.",
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
         }
       }
     },

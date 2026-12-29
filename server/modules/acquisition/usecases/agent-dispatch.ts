@@ -201,6 +201,7 @@ export async function claimHostedTask(
     const claimed = await deps.downloadsRepo.update(current.userId, current.id, current.updatedAt, {
       status: 'submitted',
       stage: 'downloading',
+      checkedBytes: null,
       queueReason: null,
       downloaderNodeId: claim.nodeId,
       downloadBps: 0,

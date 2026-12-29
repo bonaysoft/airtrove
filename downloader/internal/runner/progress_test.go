@@ -324,3 +324,65 @@ func TestNodeReportsAChangeInConnectionsAlone(t *testing.T) {
 		t.Fatalf("expected a frame before and after the peers changed, got %+v", downloading)
 	}
 }
+
+// [spec: downloads/tasks/progress/check-reported]
+func TestNodeReportsHowFarItHasReadAFileItProvesBeforeItsUpload(t *testing.T) {
+	const size = 1 << 20
+	run := func(challenge *protocol.UploadChallenge) []protocol.DownloadProgress {
+		sender := &recordingSender{}
+		eng := newFakeEngine(func(_ context.Context, req engine.DownloadRequest, _ engine.Callbacks) (*engine.DownloadResult, error) {
+			if err := os.MkdirAll(req.Dir, 0o755); err != nil {
+				return nil, err
+			}
+			moviePath := filepath.Join(req.Dir, "movie.mkv")
+			if err := os.WriteFile(moviePath, make([]byte, size), 0o644); err != nil {
+				return nil, err
+			}
+			return &engine.DownloadResult{TotalBytes: size, Files: []engine.DownloadedFile{{Path: moviePath, SizeBytes: size}}}, nil
+		})
+		r := New(Config{DownloadDir: t.TempDir(), ProgressInterval: 1}, eng, &fakeUploader{challenge: challenge, res: &uploader.UploadResult{}})
+		r.SetSender(sender)
+		r.OnWelcome(context.Background(), protocol.HubWelcome{ProtocolVersion: protocol.ProgressNotificationProtocolVersion})
+		r.OnTaskAssign(context.Background(), protocol.TaskAssign{
+			Type:               protocol.TypeTaskAssign,
+			DownloadID:         "task-1",
+			ManifestURL:        "https://app.test/api/downloads/task-1/manifest",
+			UploadChallengeURL: "https://app.test/api/downloads/task-1/upload-challenges",
+			UploadBaseURL:      "https://app.test/api/downloads/task-1/uploads",
+			Resource:           protocol.TaskResource{SourceType: protocol.SourceTypeMagnet, URI: "magnet:?xt=urn:btih:abc"},
+		})
+		r.Wait()
+		return progressNotifications(sender.msgs)
+	}
+
+	for name, challenge := range map[string]*protocol.UploadChallenge{
+		"digests": {Algorithms: []string{"gcid"}},
+		"seed":    {Seed: "3", Ticket: "ticket-1"},
+	} {
+		frames := run(challenge)
+		if len(frames) < 3 {
+			t.Fatalf("%s: expected the start, the reading and the upload, got %+v", name, frames)
+		}
+		read, upload := frames[:len(frames)-1], frames[len(frames)-1]
+		if read[0].Airtrove.CheckedLength != "0" || read[len(read)-1].Airtrove.CheckedLength != "1048576" {
+			t.Fatalf("%s: checked from %q to %q", name, read[0].Airtrove.CheckedLength, read[len(read)-1].Airtrove.CheckedLength)
+		}
+		for _, frame := range read {
+			if frame.Airtrove.Stage != protocol.DownloadProgressAirtroveStageDownloading || frame.CompletedLength != "1048576" {
+				t.Fatalf("%s: a check reads as %+v", name, frame)
+			}
+			if err := protocol.Validate(protocol.NodeToInstanceFrames, mustJSON(t, protocol.DownloadProgressNotification{Jsonrpc: "2.0", Method: aria2.OnDownloadProgress, Params: []protocol.DownloadProgress{frame}})); err != nil {
+				t.Fatalf("%s breaks the schema: %v", name, err)
+			}
+		}
+		if upload.Airtrove.Stage != protocol.DownloadProgressAirtroveStageUploading || upload.Airtrove.CheckedLength != "" {
+			t.Fatalf("%s: the upload still reads as a check: %+v", name, upload)
+		}
+	}
+
+	for _, frame := range run(nil) {
+		if frame.Airtrove.CheckedLength != "" {
+			t.Fatalf("a storage that asks for no proof got a check: %+v", frame)
+		}
+	}
+}

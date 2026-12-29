@@ -51,6 +51,7 @@ function download(overrides: Partial<DownloadRecord> = {}): DownloadRecord {
     stage: 'downloading',
     downloadedBytes: 25,
     storageUploadedBytes: 0,
+    checkedBytes: null,
     totalBytes: 100,
     downloadBps: 0,
     storageUploadBps: 0,

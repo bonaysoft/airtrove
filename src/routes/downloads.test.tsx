@@ -220,6 +220,40 @@ describe('a running download', () => {
   })
 })
 
+describe('a download checked before its upload', () => {
+  it('shows how much of it is checked, not a finished download standing still [spec: downloads/tasks/progress/check-shown]', async () => {
+    const MB = 1024 ** 2
+    const checking = download('Sintel', {
+      progress: {
+        downloadedBytes: 1200 * MB,
+        storageUploadedBytes: 0,
+        checkedBytes: 300 * MB,
+        totalBytes: 1200 * MB,
+        downloadBps: 0,
+        storageUploadBps: 0,
+        connections: 2,
+        seeders: 0,
+      },
+    })
+    server.use(
+      http.get('/api/downloads', () =>
+        HttpResponse.json({ items: [checking], pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 } }),
+      ),
+    )
+    renderApp('/downloads')
+
+    const row = await screen.findByRole('listitem', { name: 'Sintel' })
+    expect(row).toHaveTextContent('Check before upload 25% · 0.29 / 1.2 GB')
+    expect(row).toHaveTextContent('Checking')
+    expect(row).not.toHaveTextContent('100%')
+    expect(row).not.toHaveTextContent('B/s')
+    expect(within(row).getByRole('progressbar', { name: 'Sintel · Check before upload' })).toHaveAttribute(
+      'aria-valuenow',
+      '25',
+    )
+  })
+})
+
 describe('a download that failed', () => {
   it('shows why it failed and runs it again or removes it [spec: downloads/tasks/retry/retry-failed]', async () => {
     let retried: string | null = null

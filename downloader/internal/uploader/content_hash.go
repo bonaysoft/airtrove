@@ -16,7 +16,7 @@ import (
 const proofBytes = 8
 
 // [spec: storages/aliyundrive-rapid-upload]
-func HashForChallenge(path string, size int64, seed string, set *HashSet) (*protocol.ContentHash, error) {
+func HashForChallenge(path string, size int64, seed string, set *HashSet, onRead func(int64)) (*protocol.ContentHash, error) {
 	if size <= 0 {
 		return nil, nil
 	}
@@ -35,7 +35,7 @@ func HashForChallenge(path string, size int64, seed string, set *HashSet) (*prot
 	if set != nil {
 		digest, out = set.sha1, set
 	}
-	n, err := io.Copy(out, f)
+	n, err := io.Copy(out, &readCounter{from: f, onRead: onRead})
 	if err != nil {
 		return nil, fmt.Errorf("hash %s: %w", path, err)
 	}

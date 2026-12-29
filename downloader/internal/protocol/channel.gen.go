@@ -364,6 +364,10 @@ type DownloadProgress struct {
 }
 
 type DownloadProgressAirtrove struct {
+	// How much of the finished download the node has read to prove it to a storage
+	// that may already hold it. Present only while it does so.
+	CheckedLength Aria2Number `json:"checkedLength,omitempty,omitzero"`
+
 	// DownloadID corresponds to the JSON schema field "downloadId".
 	DownloadID string `json:"downloadId"`
 

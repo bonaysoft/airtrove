@@ -1427,6 +1427,47 @@ describe('progress reports', () => {
     node.ws.close(1000, 'done')
   })
 
+  it('keeps how far a node has checked a finished download only until its upload [spec: downloads/tasks/progress/check-stored]', async () => {
+    const instance = await hostedInstance()
+    const node = await joinHostedNode(instance, 'node-checking')
+    const download = await createDownload(instance)
+    expect(await node.claim(download.id)).toMatchObject({ type: 'task.assign', downloadId: download.id })
+    const report = (airtrove: Record<string, string>) =>
+      node.ws.send(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'airtrove.onDownloadProgress',
+          params: [
+            {
+              gid: 'bd58049c015e70db',
+              status: 'active',
+              totalLength: '16',
+              completedLength: '16',
+              uploadLength: '0',
+              downloadSpeed: '0',
+              uploadSpeed: '0',
+              connections: '0',
+              airtrove: { downloadId: download.id, storageUploadedLength: '0', storageUploadSpeed: '0', ...airtrove },
+            },
+          ],
+        }),
+      )
+
+    report({ stage: 'downloading', checkedLength: '0' })
+    await expect
+      .poll(async () => readDownload(instance, download.id))
+      .toMatchObject({ stage: 'downloading', progress: { downloadedBytes: 16, checkedBytes: 0 } })
+    report({ stage: 'downloading', checkedLength: '6' })
+    await expect.poll(async () => readDownload(instance, download.id)).toMatchObject({ progress: { checkedBytes: 6 } })
+
+    report({ stage: 'uploading', storageUploadedLength: '4' })
+    await expect
+      .poll(async () => readDownload(instance, download.id))
+      .toMatchObject({ stage: 'uploading', progress: { storageUploadedBytes: 4, checkedBytes: null } })
+
+    node.ws.close(1000, 'done')
+  })
+
   it('takes the progress and failure of a node of the previous release as before [spec: downloads/tasks/progress/previous-node-accepted]', async () => {
     const instance = await hostedInstance()
     const node = await joinHostedNode(instance, 'node-previous-release')
@@ -1448,7 +1489,14 @@ describe('progress reports', () => {
       .poll(async () => readDownload(instance, download.id))
       .toMatchObject({
         status: 'running',
-        progress: { downloadedBytes: 8, totalBytes: 16, downloadBps: 500, connections: null, seeders: null },
+        progress: {
+          downloadedBytes: 8,
+          totalBytes: 16,
+          downloadBps: 500,
+          checkedBytes: null,
+          connections: null,
+          seeders: null,
+        },
       })
 
     node.ws.send(JSON.stringify({ type: 'task.failed', downloadId: download.id, error: 'download: disk on fire' }))

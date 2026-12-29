@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { peersLabel } from '@/shared/lib/download-labels'
 import { downloadStatusText } from '@/shared/lib/download-outcome'
 import { formatSize, formatSizeOf, formatSpeed } from '@/shared/lib/format-size'
-import { minutesLeft, transferPercent } from '@/shared/lib/transfer'
+import { minutesLeft, transferMovedBytes, transferPercent, transferStage } from '@/shared/lib/transfer'
 import { cn } from '@/shared/lib/utils'
 import { Skeleton } from '@/shared/ui/skeleton'
 
@@ -15,6 +15,7 @@ export interface TransferTask {
   stage?: 'downloading' | 'uploading' | null
   downloadedBytes: number
   storageUploadedBytes: number
+  checkedBytes: number | null
   totalBytes: number | null
   downloadBps: number
   storageUploadBps: number
@@ -54,25 +55,35 @@ export function TransferArt({ work, className }: { work: Work; className?: strin
   )
 }
 
+const STAGE_LABEL = {
+  downloading: 'transferDownload',
+  checking: 'transferCheck',
+  uploading: 'transferUpload',
+} as const
+
 // [spec: downloads/tasks/progress/both-transfers-shown]
+// [spec: downloads/tasks/progress/check-shown]
 export function TransferProgress({ task, name }: { task: TransferTask; name: string }) {
   const { t } = useTranslation()
-  const uploading = task.stage === 'uploading'
+  const stage = transferStage(task)
+  const uploading = stage === 'uploading'
   const running = task.status === 'running'
-  const moved = uploading ? task.storageUploadedBytes : task.downloadedBytes
+  const moved = transferMovedBytes(task)
   const percent = transferPercent(moved, task.totalBytes)
-  const minutes = running
-    ? minutesLeft(moved, task.totalBytes, uploading ? task.storageUploadBps : task.downloadBps)
-    : null
+  const minutes =
+    running && stage !== 'checking'
+      ? minutesLeft(moved, task.totalBytes, uploading ? task.storageUploadBps : task.downloadBps)
+      : null
   const layers = [
     {
       label: t('transferDownload'),
-      percent: uploading ? 100 : transferPercent(task.downloadedBytes, task.totalBytes),
+      percent: stage === 'downloading' ? percent : 100,
       className: 'bg-in-flight',
     },
+    ...(stage === 'checking' ? [{ label: t('transferCheck'), percent, className: 'bg-ready/50' }] : []),
     {
       label: t('transferUpload'),
-      percent: uploading ? transferPercent(task.storageUploadedBytes, task.totalBytes) : 0,
+      percent: uploading ? percent : 0,
       className: 'bg-ready',
     },
   ]
@@ -102,7 +113,7 @@ export function TransferProgress({ task, name }: { task: TransferTask; name: str
           ) : (
             <>
               <span className="text-ink-2">
-                {t(uploading ? 'transferUpload' : 'transferDownload')} {percent}%
+                {t(STAGE_LABEL[stage])} {percent}%
               </span>
               {` · ${formatSizeOf(moved, task.totalBytes)}`}
             </>
@@ -120,10 +131,12 @@ export function TransferProgress({ task, name }: { task: TransferTask; name: str
   )
 }
 
-function CurrentSpeed({ task }: { task: TransferTask }) {
+export function CurrentSpeed({ task }: { task: TransferTask }) {
   const { t } = useTranslation()
-  if (task.status !== 'running') return <span className="text-ink-3">{downloadStatusText(task, t)}</span>
-  const uploading = task.stage === 'uploading'
+  const stage = transferStage(task)
+  if (task.status !== 'running' || stage === 'checking')
+    return <span className="text-ink-3">{downloadStatusText(task, t)}</span>
+  const uploading = stage === 'uploading'
   return (
     <TransferSpeeds
       downloadBps={uploading ? null : task.downloadBps}
@@ -135,7 +148,7 @@ function CurrentSpeed({ task }: { task: TransferTask }) {
 const GROUP_TONE = { active: 'text-in-flight', queued: 'text-ink-3', completed: 'text-ready', failed: 'text-danger' }
 
 // [spec: downloads/tasks/showing/status-apart-from-reason]
-export function TransferStatus({ task }: { task: Pick<TransferTask, 'status' | 'stage'> }) {
+export function TransferStatus({ task }: { task: Pick<TransferTask, 'status' | 'stage' | 'checkedBytes'> }) {
   const { t } = useTranslation()
   const tone = task.status === 'canceled' ? 'text-ink-3' : GROUP_TONE[downloadTaskGroup(task.status)]
   return <span className={tone}>{downloadStatusText(task, t)}</span>

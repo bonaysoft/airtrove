@@ -29,6 +29,7 @@ const PROGRESS_FIELDS = [
   'stage',
   'downloadedBytes',
   'storageUploadedBytes',
+  'checkedBytes',
   'totalBytes',
   'downloadBps',
   'storageUploadBps',

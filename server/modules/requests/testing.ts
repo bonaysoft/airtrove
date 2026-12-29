@@ -55,6 +55,7 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
         stage: null,
         downloadedBytes: 0,
         storageUploadedBytes: 0,
+        checkedBytes: null,
         totalBytes: null,
         downloadBps: 0,
         storageUploadBps: 0,

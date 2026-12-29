@@ -31,7 +31,7 @@ import {
   useRetryNodeTask,
 } from '@/shared/lib/hooks/use-node-task-queries'
 import { queryKeys } from '@/shared/lib/query-keys'
-import { movingFirst } from '@/shared/lib/transfer'
+import { movingFirst, transferStage } from '@/shared/lib/transfer'
 import { cn } from '@/shared/lib/utils'
 import {
   DropdownMenu,
@@ -43,6 +43,7 @@ import {
 import { LeftOutFileList } from '@/shared/ui/left-out-files'
 import { Sheet, SheetContent, SheetTitle } from '@/shared/ui/sheet'
 import {
+  CurrentSpeed,
   sizeLabel,
   TransferArt,
   TransferList,
@@ -252,10 +253,7 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
       </div>
       {group === 'active' ? (
         <div className="text-[13px]">
-          <TransferSpeeds
-            downloadBps={task.stage === 'uploading' ? null : task.downloadBps}
-            uploadBps={task.stage === 'uploading' ? task.storageUploadBps : null}
-          />
+          {transferStage(task) === 'checking' ? null : <CurrentSpeed task={task} />}
           <div className="mt-2">
             <TransferProgress task={task} name={taskName(task)} />
           </div>

@@ -44212,6 +44212,7 @@
             "required": [
               "downloadedBytes",
               "storageUploadedBytes",
+              "checkedBytes",
               "totalBytes",
               "downloadBps",
               "storageUploadBps",
@@ -44226,6 +44227,14 @@
               "storageUploadedBytes": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "checkedBytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "How much of the finished download its node has read to prove it to a storage that may already hold it; null when it is not doing so."
               },
               "totalBytes": {
                 "type": [
@@ -48544,6 +48553,7 @@
           "totalBytes",
           "downloadedBytes",
           "storageUploadedBytes",
+          "checkedBytes",
           "downloadBps",
           "storageUploadBps",
           "connections",
@@ -48708,6 +48718,14 @@
           "storageUploadedBytes": {
             "type": "integer",
             "minimum": 0
+          },
+          "checkedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "How much of the finished download its node has read to prove it to a storage that may already hold it; null when it is not doing so."
           },
           "downloadBps": {
             "type": "integer",
@@ -48877,6 +48895,7 @@
           "totalBytes",
           "downloadedBytes",
           "storageUploadedBytes",
+          "checkedBytes",
           "downloadBps",
           "storageUploadBps",
           "connections",
@@ -49047,6 +49066,14 @@
           "storageUploadedBytes": {
             "type": "integer",
             "minimum": 0
+          },
+          "checkedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "How much of the finished download its node has read to prove it to a storage that may already hold it; null when it is not doing so."
           },
           "downloadBps": {
             "type": "integer",
@@ -49715,6 +49742,7 @@
               "stage",
               "downloadedBytes",
               "storageUploadedBytes",
+              "checkedBytes",
               "totalBytes",
               "downloadBps",
               "storageUploadBps"
@@ -49744,6 +49772,14 @@
               "storageUploadedBytes": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "checkedBytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "How much of the finished download its node has read to prove it to a storage that may already hold it; null when it is not doing so."
               },
               "totalBytes": {
                 "type": [

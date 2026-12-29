@@ -203,6 +203,7 @@ async function describeTasks(
       totalBytes: record.totalBytes,
       downloadedBytes: record.downloadedBytes,
       storageUploadedBytes: record.storageUploadedBytes,
+      checkedBytes: record.checkedBytes,
       downloadBps: record.downloadBps,
       storageUploadBps: record.storageUploadBps,
       connections: record.connections,

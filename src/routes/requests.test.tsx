@@ -461,6 +461,7 @@ describe('requests', () => {
           stage: 'uploading',
           downloadedBytes: 1000,
           storageUploadedBytes: 400,
+          checkedBytes: null,
           totalBytes: 1000,
           downloadBps: 0,
           storageUploadBps: 50,
@@ -477,6 +478,35 @@ describe('requests', () => {
     expect(card).not.toHaveTextContent('100%')
   })
 
+  it('shows how much of a request’s files is checked before its upload [spec: downloads/tasks/progress/check-shown]', async () => {
+    const api = serveRequests([
+      requestFixture({
+        id: 'request-checking',
+        title: 'Avengers',
+        mediaKey: 'tmdb:movie:299534',
+        status: 'approved',
+        download: {
+          id: 'download-1',
+          status: 'running',
+          stage: 'downloading',
+          downloadedBytes: 1000,
+          storageUploadedBytes: 0,
+          checkedBytes: 250,
+          totalBytes: 1000,
+          downloadBps: 0,
+          storageUploadBps: 0,
+        },
+      }),
+    ])
+    api.as('user')
+    renderApp('/requests', { role: 'user' })
+
+    const card = await screen.findByRole('listitem', { name: 'Avengers' })
+    expect(card).toHaveTextContent('Checking 25%')
+    expect(card).toHaveTextContent('250 / 1,000 B')
+    expect(card).not.toHaveTextContent('100%')
+  })
+
   it('groups my requests by where they stand, with progress and Play now while downloading [spec: requests/my-requests]', async () => {
     const api = serveRequests([
       requestFixture({
@@ -490,6 +520,7 @@ describe('requests', () => {
           stage: 'downloading',
           downloadedBytes: 640,
           storageUploadedBytes: 0,
+          checkedBytes: null,
           totalBytes: 1000,
           downloadBps: 0,
           storageUploadBps: 0,

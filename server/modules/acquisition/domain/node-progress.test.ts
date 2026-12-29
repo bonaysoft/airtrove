@@ -61,6 +61,7 @@ describe('a progress notification', () => {
     expect(progressPatch(running(), progressOfNotification(notified), 'node-1')).toEqual({
       status: 'running',
       stage: 'downloading',
+      checkedBytes: null,
       downloadedBytes: 8,
       storageUploadedBytes: 0,
       totalBytes: 16,
@@ -112,6 +113,7 @@ describe('task.progress from a node of the previous release', () => {
     expect(progressPatch(running(), legacy, 'node-1')).toEqual({
       status: 'running',
       stage: 'uploading',
+      checkedBytes: null,
       downloadedBytes: 16,
       storageUploadedBytes: 8,
       totalBytes: 16,

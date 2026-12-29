@@ -1794,6 +1794,12 @@ function schemas() {
     platform: { type: 'string', maxLength: 100 },
   }
   const nullableInteger = { type: ['integer', 'null'], minimum: 0 }
+  const checkedBytesProperty = {
+    type: ['integer', 'null'],
+    minimum: 0,
+    description:
+      'How much of the finished download its node has read to prove it to a storage that may already hold it; null when it is not doing so.',
+  }
   const connectionsProperty = {
     type: ['integer', 'null'],
     minimum: 0,
@@ -1859,6 +1865,7 @@ function schemas() {
     totalBytes: nullableInteger,
     downloadedBytes: { type: 'integer', minimum: 0 },
     storageUploadedBytes: { type: 'integer', minimum: 0 },
+    checkedBytes: checkedBytesProperty,
     downloadBps: { type: 'integer', minimum: 0 },
     storageUploadBps: { type: 'integer', minimum: 0 },
     connections: connectionsProperty,
@@ -5300,6 +5307,7 @@ function schemas() {
           required: [
             'downloadedBytes',
             'storageUploadedBytes',
+            'checkedBytes',
             'totalBytes',
             'downloadBps',
             'storageUploadBps',
@@ -5309,6 +5317,7 @@ function schemas() {
           properties: {
             downloadedBytes: { type: 'integer', minimum: 0 },
             storageUploadedBytes: { type: 'integer', minimum: 0 },
+            checkedBytes: checkedBytesProperty,
             totalBytes: { type: ['integer', 'null'], minimum: 0 },
             downloadBps: { type: 'integer', minimum: 0 },
             storageUploadBps: { type: 'integer', minimum: 0 },
@@ -6971,6 +6980,7 @@ function schemas() {
             'stage',
             'downloadedBytes',
             'storageUploadedBytes',
+            'checkedBytes',
             'totalBytes',
             'downloadBps',
             'storageUploadBps',
@@ -6981,6 +6991,7 @@ function schemas() {
             stage: { type: ['string', 'null'], enum: ['downloading', 'uploading', null] },
             downloadedBytes: { type: 'integer', minimum: 0 },
             storageUploadedBytes: { type: 'integer', minimum: 0 },
+            checkedBytes: checkedBytesProperty,
             totalBytes: { type: ['integer', 'null'] },
             downloadBps: { type: 'integer', minimum: 0 },
             storageUploadBps: { type: 'integer', minimum: 0 },

@@ -46,6 +46,19 @@ func (b *blockDigest) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+type readCounter struct {
+	from   io.Reader
+	onRead func(int64)
+}
+
+func (c *readCounter) Read(p []byte) (int, error) {
+	n, err := c.from.Read(p)
+	if n > 0 && c.onRead != nil {
+		c.onRead(int64(n))
+	}
+	return n, err
+}
+
 func gcidBlockSize(size int64) int64 {
 	switch {
 	case size <= 128<<20:
@@ -65,7 +78,7 @@ func fileSection(f *os.File, h hash.Hash, start, length int64) error {
 }
 
 // [spec: cloud-drives/digests]
-func DriveDigests(ctx context.Context, path string, size int64, challenge *protocol.UploadChallenge, set *HashSet) (*protocol.DriveHashes, error) {
+func DriveDigests(ctx context.Context, path string, size int64, challenge *protocol.UploadChallenge, set *HashSet, onRead func(int64)) (*protocol.DriveHashes, error) {
 	if size <= 0 || challenge == nil || len(challenge.Algorithms) == 0 {
 		return nil, errors.New("empty file or digest challenge")
 	}
@@ -138,13 +151,14 @@ func DriveDigests(ctx context.Context, path string, size int64, challenge *proto
 		return nil, errors.New("missing file digest")
 	}
 	out := io.MultiWriter(writers...)
+	source := &readCounter{from: f, onRead: onRead}
 	buf := make([]byte, 256<<10)
 	var read int64
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		n, err := f.Read(buf)
+		n, err := source.Read(buf)
 		if err == io.EOF {
 			break
 		}

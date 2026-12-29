@@ -10,6 +10,7 @@ const progress: Extract<LiveEvent, { type: 'download.progress' }> = {
   stage: 'downloading',
   downloadedBytes: 500,
   storageUploadedBytes: 0,
+  checkedBytes: null,
   totalBytes: 1_000,
   downloadBps: 2_048,
   storageUploadBps: 0,

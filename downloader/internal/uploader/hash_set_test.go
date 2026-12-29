@@ -208,12 +208,12 @@ func TestDriveDigestsComeFromTheSamePass(t *testing.T) {
 	file := writeSample(t, data)
 	for _, partSize := range []int64{4 << 20, 10 << 20, 1 << 20} {
 		challenge := protocol.UploadChallenge{Algorithms: []string{"md5", "sha1", "sha256", "gcid", "prefixMd5", "prefixSha1", "partMd5"}, PartSizeBytes: partSize}
-		alone, err := DriveDigests(t.Context(), file, int64(len(data)), &challenge, nil)
+		alone, err := DriveDigests(t.Context(), file, int64(len(data)), &challenge, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		set := NewHashSet(int64(len(data)))
-		shared, err := DriveDigests(t.Context(), file, int64(len(data)), &challenge, set)
+		shared, err := DriveDigests(t.Context(), file, int64(len(data)), &challenge, set, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -222,11 +222,11 @@ func TestDriveDigestsComeFromTheSamePass(t *testing.T) {
 		}
 	}
 	set := NewHashSet(int64(len(data)))
-	proof, err := HashForChallenge(file, int64(len(data)), "11", set)
+	proof, err := HashForChallenge(file, int64(len(data)), "11", set, nil)
 	if err != nil || proof.SHA1 != strings.ToUpper(want[1].Value.(string)) || !reflect.DeepEqual(set.Hashes(), want) {
 		t.Fatalf("got %+v, %v", proof, err)
 	}
-	if _, err := DriveDigests(t.Context(), file, int64(len(data)), &protocol.UploadChallenge{Algorithms: []string{"custom"}}, NewHashSet(int64(len(data)))); err == nil {
+	if _, err := DriveDigests(t.Context(), file, int64(len(data)), &protocol.UploadChallenge{Algorithms: []string{"custom"}}, NewHashSet(int64(len(data))), nil); err == nil {
 		t.Fatal("accepted an unknown digest")
 	}
 }
@@ -234,7 +234,7 @@ func TestDriveDigestsComeFromTheSamePass(t *testing.T) {
 func TestASharedPassKeepsTheLimitOfPartHashes(t *testing.T) {
 	const size = 50000*(4<<20) + 1
 	challenge := protocol.UploadChallenge{Algorithms: []string{"partMd5"}, PartSizeBytes: 4 << 20}
-	if _, err := DriveDigests(t.Context(), writeSample(t, sampleBytes(4)), size, &challenge, NewHashSet(size)); err == nil || !strings.Contains(err.Error(), "count") {
+	if _, err := DriveDigests(t.Context(), writeSample(t, sampleBytes(4)), size, &challenge, NewHashSet(size), nil); err == nil || !strings.Contains(err.Error(), "count") {
 		t.Fatalf("got %v", err)
 	}
 }
