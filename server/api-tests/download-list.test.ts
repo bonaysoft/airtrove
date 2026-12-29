@@ -295,16 +295,17 @@ describe('the downloads list', () => {
     expect(fetched).toEqual([])
   })
 
-  it('counts the caller’s downloads by status and their running speed in one answer', async () => {
+  it('counts the caller’s downloads by status and their running speeds in one answer [spec: downloads/list/both-speeds-summed]', async () => {
     const admin = await signIn('Ada', 'admin')
     const member = await signIn('Mia', 'user')
     const other = await signIn('Lee', 'user')
     const downloaderId = await createDownloader(admin)
-    const insert = (userId: string, status: string, downloadBps: number) =>
+    const insert = (userId: string, status: string, downloadBps: number, storageUploadBps = 0) =>
       env.DB.prepare(
         `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_key,
-           downloader_id, info_hash, spec_json, status, download_bps, created_at, updated_at)
-         VALUES (?, ?, ?, 'hash', 'ref', 'release:1', ?, NULL, '{}', ?, ?, ?, ?)`,
+           downloader_id, info_hash, spec_json, status, download_bps,
+           storage_upload_bps, created_at, updated_at)
+         VALUES (?, ?, ?, 'hash', 'ref', 'release:1', ?, NULL, '{}', ?, ?, ?, ?, ?)`,
       ).bind(
         crypto.randomUUID(),
         userId,
@@ -312,17 +313,18 @@ describe('the downloads list', () => {
         downloaderId,
         status,
         downloadBps,
+        storageUploadBps,
         Date.now(),
         Date.now(),
       )
 
     await env.DB.batch([
-      insert(member.userId, 'running', 120),
-      insert(member.userId, 'running', 80),
+      insert(member.userId, 'running', 200),
+      insert(member.userId, 'running', 0, 90),
       insert(member.userId, 'paused', 0),
       insert(member.userId, 'completed', 0),
       insert(member.userId, 'failed', 0),
-      insert(other.userId, 'running', 999),
+      insert(other.userId, 'running', 999, 999),
     ])
 
     const response = await api('/api/download-overview', member)
@@ -330,6 +332,7 @@ describe('the downloads list', () => {
     expect(await response.json()).toEqual({
       counts: { all: 5, running: 2, paused: 1, completed: 1, failed: 1, canceled: 0 },
       downloadBps: 200,
+      storageUploadBps: 90,
     })
   })
 })

@@ -44721,7 +44721,8 @@
         "additionalProperties": false,
         "required": [
           "counts",
-          "downloadBps"
+          "downloadBps",
+          "storageUploadBps"
         ],
         "properties": {
           "counts": {
@@ -44767,6 +44768,11 @@
             "type": "integer",
             "minimum": 0,
             "description": "The running downloads’ combined download speed in bytes per second."
+          },
+          "storageUploadBps": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The running downloads’ combined speed into their storages in bytes per second."
           }
         }
       },
@@ -49647,8 +49653,12 @@
             "required": [
               "id",
               "status",
+              "stage",
               "downloadedBytes",
-              "totalBytes"
+              "storageUploadedBytes",
+              "totalBytes",
+              "downloadBps",
+              "storageUploadBps"
             ],
             "properties": {
               "id": {
@@ -49657,14 +49667,38 @@
               "status": {
                 "type": "string"
               },
+              "stage": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "downloading",
+                  "uploading",
+                  null
+                ]
+              },
               "downloadedBytes": {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 0
+              },
+              "storageUploadedBytes": {
+                "type": "integer",
+                "minimum": 0
               },
               "totalBytes": {
                 "type": [
                   "integer",
                   "null"
                 ]
+              },
+              "downloadBps": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "storageUploadBps": {
+                "type": "integer",
+                "minimum": 0
               }
             }
           },

@@ -209,6 +209,10 @@
   content: "";
 }
 
+.overview-node .overview-node-status:has(svg)::before {
+  content: none;
+}
+
 [data-tone="ready"] .overview-node-status { color: var(--ready); }
 [data-tone="active"] .overview-node-status { color: var(--in-flight); }
 [data-tone="error"] .overview-node-status { color: var(--danger); }

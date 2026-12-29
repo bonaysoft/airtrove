@@ -314,7 +314,10 @@ describe('Admin › Downloads › Nodes', () => {
     expect(within(nasCard).getByText('18.4 MB/s')).toBeInTheDocument()
     expect(within(nasCard).getByText('41 GiB')).toBeInTheDocument()
     expect(await within(nasCard).findByText('Oppenheimer · 1080p WEB-DL · 6.1 GB')).toBeInTheDocument()
-    expect(within(nasCard).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '62')
+    expect(within(nasCard).getByRole('progressbar', { name: 'Oppenheimer · Download' })).toHaveAttribute(
+      'aria-valuenow',
+      '62',
+    )
     expect(within(nasCard).getByText(/12.1 MB\/s/)).toBeInTheDocument()
 
     const hostedSection = screen.getByRole('heading', { name: 'Hosted download', level: 2 }).closest('section')
@@ -328,7 +331,7 @@ describe('Admin › Downloads › Nodes', () => {
 
     const card = await screen.findByRole('article', { name: '办公室的旧电脑' })
     expect(within(card).getByText(/^Offline since 3 days ago$/)).toBeInTheDocument()
-    expect(within(card).getByText('—')).toBeInTheDocument()
+    expect(within(card).getAllByText('—')).toHaveLength(2)
     expect(within(card).getByText(/new tasks go to “Hosted download”/)).toBeInTheDocument()
     expect(within(card).getByText(/2 unfinished tasks wait for it/)).toBeInTheDocument()
     expect(within(card).getByText(/older version \(v0\.8\.7\); update it to v0\.9\.2/)).toBeInTheDocument()
@@ -366,9 +369,9 @@ describe('Admin › Downloads › Nodes', () => {
 
     const card = await screen.findByRole('article', { name: '家里的 NAS' })
     expect(within(card).getByText('3 MB/s')).toBeInTheDocument()
-    expect(within(card).getByText('Waiting').nextSibling).toHaveTextContent('1')
+    expect(within(card).getByText('Waiting', { selector: 'dt' }).nextSibling).toHaveTextContent('1')
     expect(within(card).getByText('Stopped').nextSibling).toHaveTextContent('4')
-    expect(within(card).getByText('Upload').nextSibling).toHaveTextContent('512 KB/s')
+    expect(within(card).getByText('Seeding').nextSibling).toHaveTextContent('512 KB/s')
     expect(within(card).getByText('Free disk').nextSibling).toHaveTextContent('120 GiB of 1 TiB')
     expect(within(card).getByText('At once').nextSibling).toHaveTextContent('3')
     expect(within(within(card).getByRole('list', { name: 'Node supports' })).getAllByRole('listitem')).toHaveLength(3)
@@ -377,6 +380,47 @@ describe('Admin › Downloads › Nodes', () => {
     const offline = screen.getByRole('article', { name: '办公室的旧电脑' })
     expect(within(offline).queryByText('Free disk')).not.toBeInTheDocument()
     expect(requested.every((search) => search === '?include=totals')).toBe(true)
+  })
+
+  it('shows a node’s speed into the storage apart from what it seeds, with the upload’s progress [spec: downloads/nodes/storage-upload-speed]', async () => {
+    serveNodes(
+      [
+        {
+          ...nas,
+          totals: {
+            activeCount: 1,
+            waitingCount: 0,
+            stoppedCount: 0,
+            downloadBps: 0,
+            uploadBps: 0.5 * MB,
+            diskFreeBytes: null,
+            diskTotalBytes: null,
+            maxConcurrentTasks: null,
+          },
+        },
+      ],
+      [
+        task({
+          stage: 'uploading',
+          downloadedBytes: 6 * GB,
+          storageUploadedBytes: 3 * GB,
+          totalBytes: 6 * GB,
+          downloadBps: 0,
+          storageUploadBps: 8 * MB,
+        }),
+      ],
+    )
+    renderApp('/admin/downloaders')
+
+    const card = await screen.findByRole('article', { name: '家里的 NAS' })
+    expect(await within(card).findByText('50% · 8 MB/s')).toBeInTheDocument()
+    expect(within(card).getByText('8 MB/s')).toBeInTheDocument()
+    expect(within(card).getByText('Seeding').nextSibling).toHaveTextContent('512 KB/s')
+    expect(within(card).getByRole('progressbar', { name: 'Oppenheimer · Upload' })).toHaveAttribute(
+      'aria-valuenow',
+      '50',
+    )
+    expect(within(card).getByText('3 / 6 GB · about 7 min')).toBeInTheDocument()
   })
 
   it('names no handoff when no other node is online', async () => {
@@ -629,7 +673,7 @@ describe('Admin › Downloads › Tasks', () => {
     expect(within(detail).getByText('b3f1c29e0a')).toBeInTheDocument()
     expect(within(detail).getByText('1460 × 4 MB')).toBeInTheDocument()
     expect(within(detail).getByText('Knaben')).toBeInTheDocument()
-    expect(within(detail).getByText(/↓ 12.1 MB\/s · ↑ 1.2 MB\/s/)).toBeInTheDocument()
+    expect(within(detail).getByText('62% · 12.1 MB/s')).toBeInTheDocument()
     expect(within(detail).getByText('Google Drive / Airtrove/电影/奥本海默 (2023)/')).toBeInTheDocument()
     expect(within(detail).getByText('Oppenheimer.2023.1080p.WEB-DL.chs.srt')).toBeInTheDocument()
     expect(within(detail).getByText(/Requested by saltbo/)).toBeInTheDocument()
@@ -689,7 +733,7 @@ describe('Admin › Downloads › Tasks', () => {
     renderApp('/admin/downloaders?tab=tasks')
 
     const list = await screen.findByRole('button', { name: /Oppenheimer\.2023/u, pressed: true })
-    expect(within(list).getAllByText(/62% · .* · 7 connections · 3 seeders/u).length).toBeGreaterThan(0)
+    expect(within(list).getAllByText(/^3.8 \/ 6.1 GB · .* · 7 connections · 3 seeders$/u).length).toBeGreaterThan(0)
     expect(screen.queryByText(/4 connections/u)).toBeNull()
   })
 

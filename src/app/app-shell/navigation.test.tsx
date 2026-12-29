@@ -174,6 +174,7 @@ describe('app navigation', () => {
         downloadBps: tasks
           .filter((task) => task.status === 'running')
           .reduce((sum, task) => sum + task.progress.downloadBps, 0),
+        storageUploadBps: 2048,
       }
     }
     server.use(
@@ -198,14 +199,14 @@ describe('app navigation', () => {
 
     await screen.findByRole('heading', { level: 1, name: 'Downloads' })
     const header = pageHeader('Downloads')
-    expect(await within(header).findByText('1 active · ↓ 512 B/s')).toBeInTheDocument()
+    expect((await within(header).findByText('1 active')).parentElement).toHaveTextContent(/512 B\/s.*2 KB\/s/)
     const statuses = within(header).getByRole('group', { name: 'Status' })
     await waitFor(() =>
       expect(
         within(statuses)
           .getAllByRole('button')
           .map((button) => button.textContent),
-      ).toEqual(['All4', 'Downloading1', 'Paused0', 'Completed2', 'Failed1', 'Canceled0']),
+      ).toEqual(['All4', 'In progress1', 'Paused0', 'Completed2', 'Failed1', 'Canceled0']),
     )
     expect(await screen.findAllByRole('article')).toHaveLength(4)
 

@@ -69,6 +69,7 @@ function serveDownloads() {
         downloadBps: items
           .filter((item) => item.status === 'running')
           .reduce((sum, item) => sum + item.progress.downloadBps, 0),
+        storageUploadBps: 0,
       })
     }),
     http.get('/api/downloads', ({ request }) => {
@@ -162,8 +163,55 @@ describe('a download uploading to its storage', () => {
     )
     renderApp('/downloads')
 
-    expect(await screen.findByText(/\/s · 40%/u)).toBeTruthy()
-    expect(screen.queryByText(/\/s · 100%/u)).toBeNull()
+    expect(await screen.findByText('40% · 2 KB/s')).toBeInTheDocument()
+    expect(screen.queryByText(/100%/u)).toBeNull()
+  })
+})
+
+describe('a running download', () => {
+  it('shows its download moving and its upload waiting, then its download done and its upload moving [spec: downloads/tasks/progress/both-transfers-shown]', async () => {
+    const MB = 1024 ** 2
+    const progress = { totalBytes: 1200 * MB, connections: null, seeders: null }
+    server.use(
+      http.get('/api/downloads', () =>
+        HttpResponse.json({
+          items: [
+            download('Sintel', {
+              progress: {
+                ...progress,
+                downloadedBytes: 600 * MB,
+                storageUploadedBytes: 0,
+                downloadBps: 2 * MB,
+                storageUploadBps: 0,
+              },
+            }),
+            download('Sermon', {
+              stage: 'uploading',
+              progress: {
+                ...progress,
+                downloadedBytes: 1200 * MB,
+                storageUploadedBytes: 300 * MB,
+                downloadBps: 0,
+                storageUploadBps: 5 * MB,
+              },
+            }),
+          ],
+          pagination: { page: 1, pageSize: 20, totalItems: 2, totalPages: 1 },
+        }),
+      ),
+    )
+    renderApp('/downloads')
+
+    expect(await screen.findByRole('progressbar', { name: 'Sintel · Download' })).toHaveAttribute('aria-valuenow', '50')
+    expect(screen.getByRole('progressbar', { name: 'Sintel · Upload' })).toHaveAttribute('aria-valuenow', '0')
+    expect(screen.getByText('50% · 2 MB/s')).toBeInTheDocument()
+    expect(screen.getByText('Waiting')).toBeInTheDocument()
+    expect(screen.getByText('0.59 / 1.2 GB · about 5 min')).toBeInTheDocument()
+
+    expect(screen.getByRole('progressbar', { name: 'Sermon · Upload' })).toHaveAttribute('aria-valuenow', '25')
+    expect(screen.getByText('Done')).toBeInTheDocument()
+    expect(screen.getByText('25% · 5 MB/s')).toBeInTheDocument()
+    expect(screen.getByText('0.29 / 1.2 GB · about 3 min')).toBeInTheDocument()
   })
 })
 
@@ -226,8 +274,8 @@ describe('a download’s peers', () => {
     )
     renderApp('/downloads')
 
-    expect(await screen.findByText(/\/s · 10% · 7 connections · 1 seeder$/u)).toBeInTheDocument()
-    expect(screen.getByText(/\/s · 10% · 2 connections$/u)).toBeInTheDocument()
+    expect(await screen.findByText('10 / 100 B · about 2 min · 7 connections · 1 seeder')).toBeInTheDocument()
+    expect(screen.getByText('10 / 100 B · about 2 min · 2 connections')).toBeInTheDocument()
     expect(screen.queryByText(/4 connections/u)).toBeNull()
   })
 })

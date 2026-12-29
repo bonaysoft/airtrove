@@ -18,8 +18,6 @@ import {
   CapacityBar,
   CapacityLegend,
   DotLabel,
-  formatSize,
-  formatSizeLike,
   fromNow,
   isRecentDay,
   spokenDay,
@@ -33,6 +31,7 @@ import { useProGate } from '@/features/license/pro-gate'
 import { StorageScanProgress } from '@/features/storage-scans'
 import { StorageMatchWorkspace } from '@/routes/storage-match'
 import { checkStorageHealth, createStorageScan } from '@/shared/api'
+import { formatSize, formatSizeLike } from '@/shared/lib/format-size'
 import {
   isScanning,
   useCookieCloud,

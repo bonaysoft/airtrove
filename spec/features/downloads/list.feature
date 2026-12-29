@@ -23,6 +23,12 @@ Feature: Download list
     And each state filter shows its count and narrows the list
     And clearing completed removes the completed downloads
 
+  @downloads/list/both-speeds-summed @api
+  Scenario: The Downloads page's summary carries the speed of downloading and of uploading
+    Given a member with one download still downloading and another uploading to its storage
+    When they open Downloads
+    Then the header shows the combined download speed and the combined upload speed of their own downloads
+
   @downloads/list/every-members-downloads @api
   Scenario: Administrators see every member's downloads, with who asked for each
     Given downloads of several members on several nodes, one fulfilling another member's request

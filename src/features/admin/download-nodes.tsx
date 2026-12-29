@@ -14,14 +14,19 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { AdminGlyph, GlyphTile } from '@/features/admin/admin-glyphs'
-import { nodeName, nodeSubtitle, nodeVersion, RunningDownloadRow, taskTitle } from '@/features/admin/admin-nodes'
+import {
+  nodeName,
+  nodeSubtitle,
+  nodeVersion,
+  RunningDownloadRow,
+  storageUploadSpeed,
+} from '@/features/admin/admin-nodes'
 import {
   AdminSection,
   adminButtonClass,
   adminButtonLightClass,
   adminCardClass,
   DotLabel,
-  formatSpeed,
   formatTraffic,
   fromNow,
 } from '@/features/admin/admin-ui'
@@ -43,6 +48,7 @@ import {
   syncLicense,
   updateDownloader,
 } from '@/shared/api'
+import { formatSpeed } from '@/shared/lib/format-size'
 import { useRunningNodeTasks } from '@/shared/lib/hooks/use-node-task-queries'
 import { pollUnlessLive } from '@/shared/lib/live'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -235,7 +241,7 @@ function HostedCard({ node, tasks }: { node: DownloaderSummary; tasks: AdminDown
       {tasks.length > 0 ? (
         <ul className="mt-2">
           {tasks.map((task) => (
-            <RunningDownloadRow key={task.id} task={task} name={taskTitle(task)} poster={task.work?.imageUrl ?? null} />
+            <RunningDownloadRow key={task.id} task={task} />
           ))}
         </ul>
       ) : null}
@@ -434,11 +440,12 @@ function NodeCard({
         </span>
       </div>
       {joined ? (
-        <dl className="mt-4 mb-1 flex gap-7">
+        <dl className="mt-4 mb-1 grid grid-cols-2 gap-x-7 gap-y-3 sm:flex sm:flex-wrap">
           <Figure
             label={t('nodeFigureSpeed')}
             value={online ? formatSpeed(totals?.downloadBps ?? activity?.downloadBps ?? 0) : '—'}
           />
+          <Figure label={t('nodeFigureUpload')} value={online ? formatSpeed(storageUploadSpeed(tasks)) : '—'} />
           <Figure label={t('nodeFigureTasks')} value={String(totals?.activeCount ?? activity?.activeCount ?? 0)} />
           <Figure label={t('nodeFigureWeek')} value={formatTraffic(activity?.weekBytes ?? 0)} />
         </dl>
@@ -467,12 +474,7 @@ function NodeCard({
         tasks.length > 0 ? (
           <ul className="mt-3">
             {tasks.map((task) => (
-              <RunningDownloadRow
-                key={task.id}
-                task={task}
-                name={taskTitle(task)}
-                poster={task.work?.imageUrl ?? null}
-              />
+              <RunningDownloadRow key={task.id} task={task} />
             ))}
           </ul>
         ) : (
@@ -534,7 +536,7 @@ function NodeTotals({ totals }: { totals: DownloaderNodeTotals }) {
   const facts: Array<[string, string]> = [
     [t('nodeTotalsWaiting'), String(totals.waitingCount)],
     [t('nodeTotalsStopped'), String(totals.stoppedCount)],
-    [t('nodeTotalsUpload'), formatSpeed(totals.uploadBps)],
+    [t('nodeTotalsSeeding'), formatSpeed(totals.uploadBps)],
     ...(disk === null ? [] : ([[t('nodeTotalsDiskFree'), disk]] as Array<[string, string]>)),
     ...(concurrency === null ? [] : ([[t('nodeTotalsConcurrency'), concurrency]] as Array<[string, string]>)),
   ]

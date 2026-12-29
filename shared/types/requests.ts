@@ -76,8 +76,12 @@ export type RequestStatus = (typeof REQUEST_STATUSES)[number]
 export interface RequestDownload {
   id: string
   status: DownloadTaskStatus
+  stage: 'downloading' | 'uploading' | null
   downloadedBytes: number
+  storageUploadedBytes: number
   totalBytes: number | null
+  downloadBps: number
+  storageUploadBps: number
 }
 
 export interface RequestSummary {

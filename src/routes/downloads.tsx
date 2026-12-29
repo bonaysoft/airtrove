@@ -1,3 +1,4 @@
+import { downloadTaskGroup } from '@shared/download-task-groups'
 import type { DownloadSummary, DownloadTaskStatus, DownloadWork, LeftOutFile } from '@shared/types/acquisition'
 import {
   AlertTriangle,
@@ -5,7 +6,6 @@ import {
   CheckCircle2,
   Clock,
   DownloadCloud,
-  Gauge,
   LoaderCircle,
   Pause,
   Play,
@@ -22,7 +22,7 @@ import { getTmdbLanguage } from '@/app/i18n'
 import { useAuth } from '@/app/providers/auth'
 import { DownloadPlayerDialog } from '@/features/downloads/download-player-dialog'
 import { DownloaderSetupLink } from '@/features/downloads/downloader-missing-notice'
-import { downloadActionError, failureText, peersLabel } from '@/shared/lib/download-labels'
+import { downloadActionError, failureText } from '@/shared/lib/download-labels'
 import {
   downloadStatusFilters,
   type DownloadStatusFilterOption as StatusFilter,
@@ -41,6 +41,7 @@ import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/shared/ui/empty'
 import { Skeleton } from '@/shared/ui/skeleton'
+import { TransferProgress, TransferSpeeds } from '@/shared/ui/transfer-progress'
 
 const skeletonKeys = ['download-skeleton-1', 'download-skeleton-2', 'download-skeleton-3', 'download-skeleton-4']
 
@@ -96,18 +97,20 @@ export function DownloadsPage() {
     })
   }
 
+  const live =
+    overview.activeCount === null ? null : (
+      <PageHeaderLive>
+        {t('downloadsLive', { count: overview.activeCount })}
+        <TransferSpeeds downloadBps={overview.downloadBps} uploadBps={overview.storageUploadBps} />
+      </PageHeaderLive>
+    )
+
   return (
     <>
       <PageHeader
         title={t('downloads')}
         back="/settings"
-        meta={
-          overview.activeCount === null || overview.downloadBps === null ? null : (
-            <PageHeaderLive>
-              {t('downloadsLive', { count: overview.activeCount, speed: `${formatRate(overview.downloadBps)}/s` })}
-            </PageHeaderLive>
-          )
-        }
+        meta={live ? <span className="max-sm:hidden">{live}</span> : null}
         toolbar={
           <>
             <SegmentedControl
@@ -115,7 +118,12 @@ export function DownloadsPage() {
               value={statusFilter}
               options={downloadStatusFilters.map((status) => ({
                 value: status,
-                label: status === 'all' ? t('downloadFilterAll') : getStatusLabel(status, t),
+                label:
+                  status === 'all'
+                    ? t('downloadFilterAll')
+                    : status === 'running'
+                      ? t('nodeTasksGroup_active')
+                      : getStatusLabel(status, t),
                 count: overview.counts[status],
               }))}
               onValueChange={changeStatusFilter}
@@ -135,6 +143,7 @@ export function DownloadsPage() {
         }
       />
       <main className="mx-auto flex w-full min-w-0 max-w-[1680px] flex-col gap-5 p-4 sm:p-6 lg:p-8">
+        {live ? <div className="sm:hidden">{live}</div> : null}
         {downloads.error ? (
           <Card className="border-destructive/30 bg-destructive/5 p-5 text-destructive">
             {downloads.error instanceof Error ? downloads.error.message : t('downloadsLoadFailed')}
@@ -197,10 +206,9 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
   const displayTitle = work?.title ?? getDisplayTitle(task.name)
   const mediaMeta = work ? getWorkMeta(work, t) : null
   const overview = work?.overview ?? null
-  const progress = getProgress(task)
-  const status = getStatusMeta(task.status, t)
-  const primaryProgress = getPrimaryProgress(task, progress)
-  const stageMetric = getStageMetric(task, primaryProgress, t)
+  const status = getStatusMeta(task, t)
+  const handedOff = !task.monitoringSupported && task.status === 'submitted'
+  const moving = downloadTaskGroup(task.status) === 'active' && !handedOff
   const ended = task.status === 'failed' || task.status === 'canceled'
   const retry = useRetryDownload()
   const remove = useRemoveDownload()
@@ -243,25 +251,25 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
   }
 
   return (
-    <article className="group">
+    <article className="group flex flex-col">
       <div
         data-theme="dark"
-        className="relative min-h-44 overflow-hidden rounded-xl bg-card shadow-[0_18px_38px_color-mix(in_srgb,var(--shadow)_14%,transparent)] ring-1 ring-foreground/10 transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-[0_24px_48px_color-mix(in_srgb,var(--shadow)_20%,transparent)] sm:aspect-[16/7] sm:min-h-0"
+        className="relative isolate flex min-h-64 flex-1 flex-col justify-between gap-8 overflow-hidden rounded-xl bg-card shadow-[0_18px_38px_color-mix(in_srgb,var(--shadow)_14%,transparent)] ring-1 ring-foreground/10 transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-[0_24px_48px_color-mix(in_srgb,var(--shadow)_20%,transparent)]"
       >
         {imageUrl ? (
           <img
             src={imageUrl}
             alt={`${displayTitle} poster`}
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
+            className="absolute inset-0 -z-20 size-full object-cover transition duration-500 group-hover:scale-[1.04]"
             loading="lazy"
           />
         ) : (
-          <div className="flex h-full items-center justify-center bg-[linear-gradient(155deg,color-mix(in_srgb,var(--ink)_10%,var(--ground-raise))_0%,color-mix(in_srgb,var(--ink)_30%,var(--ground-raise))_52%,var(--ground-raise)_100%)] text-ink">
+          <div className="absolute inset-0 -z-20 flex items-start justify-center pt-12 bg-[linear-gradient(155deg,color-mix(in_srgb,var(--ink)_10%,var(--ground-raise))_0%,color-mix(in_srgb,var(--ink)_30%,var(--ground-raise))_52%,var(--ground-raise)_100%)] text-ink">
             <DownloadCloud className="size-14 text-ink/36" />
           </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-r from-shade via-shade/64 to-shade/8" />
-        <div className="absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3">
+        <div className="absolute inset-0 -z-10 bg-gradient-to-t from-shade via-shade/85 to-shade/8" />
+        <div className="p-3">
           <Badge
             className={cn(
               'h-7 max-w-full gap-1 rounded-full border-ink/16 bg-shade/42 text-ink backdrop-blur',
@@ -271,114 +279,115 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
             <status.icon className="size-3.5" />
             {status.label}
           </Badge>
-          <Badge className="h-7 max-w-full gap-1.5 rounded-full border-ink/16 bg-shade/42 text-ink backdrop-blur">
-            <stageMetric.icon className={cn('size-3.5', stageMetric.className)} />
-            {stageMetric.label}
-          </Badge>
         </div>
-        {isPlayable(task) || task.managementSupported ? (
-          <div className="absolute right-3 bottom-5 z-10 flex gap-2 sm:right-5">
-            {task.managementSupported ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                className="gap-1.5 rounded-full shadow-lg"
-                aria-label={t(paused ? 'resumeDownloadTitle' : 'pauseDownloadTitle', { title: displayTitle })}
-                disabled={pause.isPending || cancel.isPending}
-                onClick={handlePause}
-              >
-                {pause.isPending ? (
-                  <LoaderCircle className="size-3.5 animate-spin" />
-                ) : paused ? (
-                  <Play className="size-3.5" />
-                ) : (
-                  <Pause className="size-3.5" />
-                )}
-                {t(paused ? 'resumeDownload' : 'pauseDownload')}
-              </Button>
+        <div className="grid gap-3 p-4 text-ink sm:p-5">
+          <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-3">
+            <div className="min-w-0 flex-[1_1_260px]">
+              <h2 className="line-clamp-2 text-balance font-semibold text-xl leading-tight drop-shadow">
+                {displayTitle}
+              </h2>
+              {ended && task.errorMessage ? (
+                <p className="mt-2 line-clamp-2 text-danger text-sm leading-5" title={task.errorMessage}>
+                  {failureText(task.failureCode, task.errorMessage, t)}
+                </p>
+              ) : task.status === 'queued' && task.queueReason ? (
+                <p className="mt-2 line-clamp-2 text-in-flight text-sm leading-5">
+                  {t(`downloadQueueReason_${task.queueReason}`)}
+                </p>
+              ) : handedOff ? (
+                <p className="mt-2 text-ink-2 text-sm leading-5">{t('downloadHandedOff')}</p>
+              ) : overview && !moving ? (
+                <p className="mt-2 line-clamp-1 text-ink-2 text-sm leading-5">{overview}</p>
+              ) : null}
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-2 text-xs">
+                {mediaMeta ? <span>{mediaMeta}</span> : null}
+                {mediaMeta ? <span className="text-ink-3">/</span> : null}
+                <span className="line-clamp-1">{task.downloaderName}</span>
+                <span className="text-ink-3">/</span>
+                <span className="shrink-0">{formatTaskSize(task.totalBytes, t)}</span>
+              </div>
+            </div>
+            {isPlayable(task) || task.managementSupported ? (
+              <div className="flex flex-wrap gap-2">
+                {task.managementSupported ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="gap-1.5 rounded-full shadow-lg"
+                    aria-label={t(paused ? 'resumeDownloadTitle' : 'pauseDownloadTitle', { title: displayTitle })}
+                    disabled={pause.isPending || cancel.isPending}
+                    onClick={handlePause}
+                  >
+                    {pause.isPending ? (
+                      <LoaderCircle className="size-3.5 animate-spin" />
+                    ) : paused ? (
+                      <Play className="size-3.5" />
+                    ) : (
+                      <Pause className="size-3.5" />
+                    )}
+                    {t(paused ? 'resumeDownload' : 'pauseDownload')}
+                  </Button>
+                ) : null}
+                {paused && task.managementSupported ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="rounded-full shadow-lg"
+                    disabled={pause.isPending || cancel.isPending}
+                    onClick={handleCancel}
+                  >
+                    {t('nodeTaskCancel')}
+                  </Button>
+                ) : null}
+                {isPlayable(task) ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="gap-1.5 rounded-full shadow-lg"
+                    aria-label={t('playTitle', { title: displayTitle })}
+                    onClick={onPlay}
+                  >
+                    <Play className="size-3.5 fill-current" />
+                    {t('play')}
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
-            {paused && task.managementSupported ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                className="rounded-full shadow-lg"
-                disabled={pause.isPending || cancel.isPending}
-                onClick={handleCancel}
-              >
-                {t('nodeTaskCancel')}
-              </Button>
-            ) : null}
-            {isPlayable(task) ? (
-              <Button
-                type="button"
-                size="sm"
-                className="gap-1.5 rounded-full shadow-lg"
-                aria-label={t('playTitle', { title: displayTitle })}
-                onClick={onPlay}
-              >
-                <Play className="size-3.5 fill-current" />
-                {t('play')}
-              </Button>
+            {ended ? (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="gap-1.5 rounded-full shadow-lg"
+                  aria-label={t('removeDownloadTitle', { title: displayTitle })}
+                  disabled={remove.isPending || retry.isPending}
+                  onClick={handleRemove}
+                >
+                  <Trash2 className="size-3.5" />
+                  {t('remove')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="gap-1.5 rounded-full shadow-lg"
+                  aria-label={t('retryDownloadTitle', { title: displayTitle })}
+                  disabled={retry.isPending || remove.isPending}
+                  onClick={handleRetry}
+                >
+                  {retry.isPending ? (
+                    <LoaderCircle className="size-3.5 animate-spin" />
+                  ) : (
+                    <RotateCcw className="size-3.5" />
+                  )}
+                  {t('retry')}
+                </Button>
+              </div>
             ) : null}
           </div>
-        ) : null}
-        {ended ? (
-          <div className="absolute right-3 bottom-5 z-10 flex gap-2 sm:right-5">
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              className="gap-1.5 rounded-full shadow-lg"
-              aria-label={t('removeDownloadTitle', { title: displayTitle })}
-              disabled={remove.isPending || retry.isPending}
-              onClick={handleRemove}
-            >
-              <Trash2 className="size-3.5" />
-              {t('remove')}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className="gap-1.5 rounded-full shadow-lg"
-              aria-label={t('retryDownloadTitle', { title: displayTitle })}
-              disabled={retry.isPending || remove.isPending}
-              onClick={handleRetry}
-            >
-              {retry.isPending ? (
-                <LoaderCircle className="size-3.5 animate-spin" />
-              ) : (
-                <RotateCcw className="size-3.5" />
-              )}
-              {t('retry')}
-            </Button>
-          </div>
-        ) : null}
-        <div className="absolute inset-x-0 bottom-1.5 max-w-2xl p-4 text-ink sm:p-5">
-          <h2 className="line-clamp-2 text-balance font-semibold text-xl leading-tight drop-shadow">{displayTitle}</h2>
-          {ended && task.errorMessage ? (
-            <p className="mt-2 line-clamp-2 max-w-md text-danger text-sm leading-5" title={task.errorMessage}>
-              {failureText(task.failureCode, task.errorMessage, t)}
-            </p>
-          ) : task.status === 'queued' && task.queueReason ? (
-            <p className="mt-2 line-clamp-2 max-w-md text-in-flight text-sm leading-5">
-              {t(`downloadQueueReason_${task.queueReason}`)}
-            </p>
-          ) : overview ? (
-            <p className="mt-2 line-clamp-1 max-w-xl text-sm text-ink/76 leading-5">{overview}</p>
-          ) : null}
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ink/72 text-xs">
-            {mediaMeta ? <span>{mediaMeta}</span> : null}
-            {mediaMeta ? <span className="text-ink/36">/</span> : null}
-            <span className="line-clamp-1">{task.downloaderName}</span>
-            <span className="text-ink/36">/</span>
-            <span className="shrink-0">{formatTaskSize(task.totalBytes, t)}</span>
-          </div>
-        </div>
-        <div className="absolute inset-x-0 bottom-0 h-1.5 bg-ink/18">
-          <div className="absolute inset-y-0 left-0 bg-ink-2" style={{ width: `${progress.download.value}%` }} />
-          <div className="absolute inset-y-0 left-0 bg-ready" style={{ width: `${progress.upload.value}%` }} />
+          {moving ? <TransferProgress task={task} name={displayTitle} /> : null}
         </div>
       </div>
       {task.leftOutFiles.length ? <LeftOutFiles files={task.leftOutFiles} /> : null}
@@ -405,7 +414,7 @@ function LeftOutFiles({ files }: { files: LeftOutFile[] }) {
   )
 }
 
-function getStatusMeta(status: DownloadTaskStatus, t: (key: string) => string) {
+function getStatusMeta({ status, stage }: DownloadSummary, t: (key: string) => string) {
   if (status === 'completed') {
     return { label: getStatusLabel(status, t), icon: CheckCircle2, className: 'text-ready' }
   }
@@ -419,72 +428,16 @@ function getStatusMeta(status: DownloadTaskStatus, t: (key: string) => string) {
   if (status === 'queued' || status === 'submitting' || status === 'submissionUnknown') {
     return { label: getStatusLabel(status, t), icon: Clock, className: 'text-in-flight' }
   }
-  return { label: getStatusLabel(status, t), icon: LoaderCircle, className: 'text-ink' }
+  if (status === 'running') {
+    return stage === 'uploading'
+      ? { label: t('downloadStatus_uploading'), icon: UploadCloud, className: 'text-in-flight' }
+      : { label: getStatusLabel(status, t), icon: DownloadCloud, className: 'text-in-flight' }
+  }
+  return { label: getStatusLabel(status, t), icon: status === 'paused' ? Pause : Clock, className: 'text-ink' }
 }
 
 function getStatusLabel(status: DownloadTaskStatus, t: (key: string) => string) {
   return status === 'completed' ? t('downloadStatusCompleted') : t(`downloadStatus_${status}`)
-}
-
-function getProgress(task: DownloadSummary) {
-  return {
-    download: getByteProgress(task.downloadedBytes, task.totalBytes),
-    upload: getByteProgress(task.storageUploadedBytes, task.totalBytes),
-  }
-}
-
-// [spec: downloads/tasks/progress/upload-share-shown]
-function getPrimaryProgress(
-  task: Pick<DownloadSummary, 'status' | 'stage'>,
-  progress: ReturnType<typeof getProgress>,
-): { value: number; label: string } {
-  return task.status === 'completed' || task.stage === 'uploading' ? progress.upload : progress.download
-}
-
-function getStageMetric(
-  task: DownloadSummary,
-  progress: { value: number; label: string },
-  t: (key: string, options?: { count: number }) => string,
-) {
-  if (!task.monitoringSupported && task.status === 'submitted')
-    return { icon: DownloadCloud, className: 'text-ink/72', label: t('downloadHandedOff') }
-  if (task.status === 'running' && task.stage !== 'uploading') {
-    return {
-      icon: DownloadCloud,
-      className: 'text-ink-2',
-      label: [`${formatRate(task.downloadBps)}/s`, progress.label, peersLabel(task, t)].filter(Boolean).join(' · '),
-    }
-  }
-  if (task.status === 'running' && task.stage === 'uploading') {
-    return {
-      icon: UploadCloud,
-      className: 'text-ready',
-      label: `${formatRate(task.storageUploadBps)}/s · ${progress.label}`,
-    }
-  }
-  if (task.status === 'completed') {
-    return {
-      icon: CheckCircle2,
-      className: 'text-ready',
-      label: progress.label,
-    }
-  }
-  return {
-    icon: Gauge,
-    className: 'text-ink/72',
-    label: progress.label,
-  }
-}
-
-function getByteProgress(doneBytes: number, totalBytes: number | null) {
-  if (!totalBytes || totalBytes <= 0) return { value: 0, label: '0%' }
-  const value = Math.min(100, Math.max(0, (doneBytes / totalBytes) * 100))
-  return { value, label: `${value.toFixed(value >= 10 ? 0 : 1)}%` }
-}
-
-function formatRate(value: number) {
-  if (value <= 0) return '0 B'
-  return formatBytes(value).replace('Unknown size', '0 B')
 }
 
 function formatTaskSize(value: number | null, t: (key: string) => string) {

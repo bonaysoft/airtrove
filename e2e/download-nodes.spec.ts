@@ -374,7 +374,7 @@ test('a user pauses a download on a node, which keeps what it downloaded, and re
   await page.getByRole('button', { name: /^Pause downloading / }).click()
   await expect.poll(async () => (await read()).status, { timeout: 30_000 }).toBe('paused')
   await expect(page.getByText('Paused').first()).toBeVisible()
-  await expect(page.getByText('0 active · ↓ 0 B/s')).toBeVisible()
+  await expect(page.getByText('0 active').first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled()
   const kept = (await read()).progress.downloadedBytes
   expect(kept).toBeLessThan(video.size)

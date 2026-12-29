@@ -52,8 +52,12 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
       downloads.set(download.id, {
         userId: rows.get(requestId)?.requestedByUserId ?? 'member',
         status: 'submitted',
+        stage: null,
         downloadedBytes: 0,
+        storageUploadedBytes: 0,
         totalBytes: null,
+        downloadBps: 0,
+        storageUploadBps: 0,
         title: null,
         indexerId: null,
         completedAt: null,

@@ -201,6 +201,12 @@ Feature: Requests
     And the card has no other buttons: retrying, withdrawing and cancelling are not done from here
     And a request waiting for a release says so
 
+  @requests/upload-progress-shown @web
+  Scenario: A request whose files are being stored shows how much is uploaded
+    Given a member's request whose download has finished and is uploading to its storage
+    When they open My requests
+    Then it says it is uploading, with the share, the bytes and the speed of the upload, not the finished download's 100%
+
   @requests/cancel @api
   Scenario: Cancelling a downloading request stops its download and withdraws it
     Given a request whose download is running

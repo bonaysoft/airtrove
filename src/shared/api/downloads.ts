@@ -4,6 +4,7 @@ import { apiRequest, jsonBody, query } from './client'
 export interface DownloadOverview {
   counts: { all: number; running: number; paused: number; completed: number; failed: number; canceled: number }
   downloadBps: number
+  storageUploadBps: number
 }
 
 export function getDownloadOverview(): Promise<DownloadOverview> {

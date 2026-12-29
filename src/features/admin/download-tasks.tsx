@@ -12,11 +12,12 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { AdminGlyph } from '@/features/admin/admin-glyphs'
-import { minutesLeft, nodeName, progressPercent, taskName } from '@/features/admin/admin-nodes'
-import { adminButtonClass, adminButtonLightClass, formatSize, formatSpeed, spokenDay } from '@/features/admin/admin-ui'
+import { nodeName, taskName } from '@/features/admin/admin-nodes'
+import { adminButtonClass, adminButtonLightClass, spokenDay } from '@/features/admin/admin-ui'
 import { listMembers } from '@/shared/api'
-import { downloadActionError, failureText, peersLabel } from '@/shared/lib/download-labels'
+import { downloadActionError, failureText } from '@/shared/lib/download-labels'
 import { episodeWatchPath } from '@/shared/lib/episode-play'
+import { formatSize } from '@/shared/lib/format-size'
 import { useDownloaders } from '@/shared/lib/hooks/use-downloader-queries'
 import { useIsMobile } from '@/shared/lib/hooks/use-mobile'
 import {
@@ -38,8 +39,7 @@ import {
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetTitle } from '@/shared/ui/sheet'
-
-type Translate = (key: string, options?: Record<string, unknown>) => string
+import { TransferProgress, TransferSpeeds } from '@/shared/ui/transfer-progress'
 
 export interface TaskFilters {
   group: DownloadTaskGroup | null
@@ -116,14 +116,8 @@ export function TasksTab({
           onChange={(requesterId) => onChange({ requesterId, selected: null })}
         />
       </div>
-      <div className="grid items-start gap-[18px] lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="overflow-hidden rounded-2xl border border-line bg-ground-raise">
-          <div className="grid grid-cols-[36px_minmax(0,1fr)] gap-3.5 border-line border-b px-4 py-2.5 font-semibold text-[12px] text-ink-3 sm:grid-cols-[36px_minmax(0,1fr)_150px_90px]">
-            <span />
-            <span>{t('nodeTasksColumnResource')}</span>
-            <span className="max-sm:hidden">{t('nodeTasksColumnProgress')}</span>
-            <span className="text-right max-sm:hidden">{t('nodeTasksColumnSpeed')}</span>
-          </div>
+      <div className="grid items-start gap-[18px] lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="@container overflow-hidden rounded-2xl border border-line bg-ground-raise">
           {tasks.isLoading ? <p className="px-4 py-6 text-[14px] text-ink-3">{t('loading')}</p> : null}
           {tasks.isSuccess && items.length === 0 ? (
             <p className="px-4 py-6 text-[14px] text-ink-3">{t('nodeTasksEmpty')}</p>
@@ -210,90 +204,49 @@ function FilterMenu({
 }
 
 function TaskRow({ task, selected, onSelect }: { task: AdminDownloadTask; selected: boolean; onSelect: () => void }) {
-  const { t, i18n } = useTranslation()
-  const group = downloadTaskGroup(task.status)
-  const progress = group === 'completed' ? 100 : (progressPercent(task) ?? 0)
-  const meta = [task.request?.grade, task.totalBytes ? formatSize(task.totalBytes) : null].filter(Boolean).join(' · ')
+  const meta = [task.request?.grade, task.totalBytes ? formatSize(task.totalBytes) : null, task.downloaderName]
+    .filter(Boolean)
+    .join(' · ')
   return (
     <li className="border-line border-t first:border-t-0">
       <button
         type="button"
         aria-pressed={selected}
         onClick={onSelect}
-        className="grid w-full grid-cols-[36px_minmax(0,1fr)] items-center gap-3.5 px-4 py-3 text-left hover:bg-glass aria-pressed:bg-glass-hover sm:grid-cols-[36px_minmax(0,1fr)_150px_90px]"
+        className="grid w-full grid-cols-[36px_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2.5 px-4 py-3 text-left hover:bg-glass aria-pressed:bg-glass-hover @min-[640px]:grid-cols-[36px_minmax(0,1fr)_minmax(0,320px)] @min-[640px]:gap-x-5"
       >
         <Poster url={task.work?.imageUrl ?? null} className="h-[54px] w-9 rounded-[5px]" />
         <div className="min-w-0">
-          <b className="block truncate font-semibold text-[14px] text-ink">
-            {taskName(task)}
-            {meta ? <span className="font-medium text-ink-3"> · {meta}</span> : null}
-          </b>
-          <code className="mt-1 block truncate font-medium font-mono text-[11px] text-ink-3">{task.name}</code>
-          <div className="mt-1.5 sm:hidden">
-            <TaskProgress task={task} progress={progress} t={t} language={i18n.language} />
-          </div>
+          <b className="block truncate font-semibold text-[14px] text-ink">{taskName(task)}</b>
+          <span className="mt-0.5 block truncate text-[12px] text-ink-2">{meta}</span>
+          {task.work ? (
+            <code className="mt-1 block truncate font-medium font-mono text-[11px] text-ink-3">{task.name}</code>
+          ) : null}
         </div>
-        <div className="max-sm:hidden">
-          <TaskProgress task={task} progress={progress} t={t} language={i18n.language} />
-        </div>
-        <div className="text-right text-[12px] text-ink-2 tabular-nums max-sm:hidden">
-          {task.status === 'running' ? formatSpeed(task.downloadBps) : '—'}
-          <small className="block truncate text-ink-3">{task.downloaderName}</small>
+        <div className="col-start-2 min-w-0 @min-[640px]:col-start-3">
+          {downloadTaskGroup(task.status) === 'active' ? (
+            <TransferProgress task={task} name={taskName(task)} />
+          ) : (
+            <TaskOutcome task={task} />
+          )}
         </div>
       </button>
     </li>
   )
 }
 
-function TaskProgress({
-  task,
-  progress,
-  t,
-  language,
-}: {
-  task: AdminDownloadTask
-  progress: number
-  t: Translate
-  language: string
-}) {
+function TaskOutcome({ task }: { task: AdminDownloadTask }) {
+  const { t, i18n } = useTranslation()
   const group = downloadTaskGroup(task.status)
+  const status = task.status === 'canceled' ? 'canceled' : group
   return (
-    <div className="text-[12px] text-ink-2 tabular-nums">
-      {progressLine(task, t, language)}
-      <div className="mt-1.5 h-[3px] rounded-sm bg-ink/12">
-        <i
-          className={cn(
-            'block h-full rounded-sm',
-            group === 'completed' ? 'bg-ready' : group === 'failed' ? 'bg-danger' : 'bg-in-flight',
-          )}
-          style={{ width: `${progress}%` }}
-        />
-      </div>
-    </div>
+    <p className={cn('text-[12px] @min-[640px]:text-right', STATUS_TONE[group])}>
+      {t(`nodeTaskStatus_${status}`)}
+      {group === 'completed' ? (
+        <span className="text-ink-3"> · {spokenDay(task.completedAt ?? task.updatedAt, t, i18n.language)}</span>
+      ) : null}
+    </p>
   )
-}
-
-function progressLine(task: AdminDownloadTask, t: Translate, language: string): ReactNode {
-  const group = downloadTaskGroup(task.status)
-  if (group === 'completed') {
-    return `${t('nodeTaskStatus_completed')} · ${spokenDay(task.completedAt ?? task.updatedAt, t, language)}`
-  }
-  if (group === 'failed') {
-    return (
-      <span className="text-danger">{t(`nodeTaskStatus_${task.status === 'canceled' ? 'canceled' : 'failed'}`)}</span>
-    )
-  }
-  if (group === 'queued') return t('nodeTaskStatus_queued')
-  if (task.status === 'paused' || task.status === 'pausing') return t('nodeTaskStatus_paused')
-  const percent = progressPercent(task)
-  const minutes = minutesLeft(task)
-  return [
-    percent === null ? null : `${Math.floor(percent)}%`,
-    task.stage === 'uploading' ? t('nodeTaskStage_uploading') : minutes ? t('overviewEta', { count: minutes }) : null,
-    peersLabel(task, t),
-  ]
-    .filter(Boolean)
-    .join(' · ')
 }
 
 function Poster({ url, className }: { url: string | null; className: string }) {
@@ -334,7 +287,7 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
       <div className="flex gap-3">
         <Poster url={task.work?.imageUrl ?? null} className="h-[78px] w-[52px] shrink-0 rounded-md" />
         <div className="min-w-0">
-          <b className="block font-semibold text-[15px] text-ink">{taskName(task)}</b>
+          <b className="block font-semibold text-[15px] text-ink wrap-anywhere">{taskName(task)}</b>
           <small className="mt-1 block text-[12px] text-ink-3">
             <span className={STATUS_TONE[group]}>● {t(`nodeTaskStatus_${statusKey}`)}</span>
             {meta ? ` · ${meta}` : null}
@@ -347,6 +300,9 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
           </small>
         </div>
       </div>
+      {group === 'active' ? (
+        <TransferProgress task={task} name={taskName(task)} className="rounded-xl bg-glass p-3" />
+      ) : null}
       {task.error ? (
         <p className="text-[13px] text-danger" title={task.error}>
           {failureText(task.failureCode, task.error, t)}
@@ -368,12 +324,6 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
         ) : null}
         {task.request?.indexer ? <Row label={t('nodeTaskSource')}>{task.request.indexer}</Row> : null}
         <Row label={t('nodeTaskNode')}>{node ? nodeName(node, t) : task.downloaderName}</Row>
-        {group === 'active' ? (
-          <Row label={t('nodeTaskSpeed')}>
-            ↓ {formatSpeed(task.downloadBps)} · ↑ {formatSpeed(task.storageUploadBps)}
-            <small className="block text-[12px] text-ink-3">{t('nodeTaskSpeedHint')}</small>
-          </Row>
-        ) : null}
         {task.live ? (
           <Row label={t('nodeTaskConnections')}>
             {[
@@ -467,7 +417,7 @@ function LivePeers({ live }: { live: AdminDownloadTaskLive }) {
               <small className="block text-ink-3">{peer.client ?? t('nodeTaskPeerUnknownClient')}</small>
             </span>
             <span className="flex-none text-right text-ink-3">
-              ↓ {formatSpeed(peer.downloadBps)} · ↑ {formatSpeed(peer.uploadBps)}
+              <TransferSpeeds downloadBps={peer.downloadBps} uploadBps={peer.uploadBps} />
               <small className="block">{Math.floor(peer.progress * 100)}%</small>
             </span>
           </div>

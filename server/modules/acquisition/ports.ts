@@ -147,6 +147,7 @@ export interface DownloadOverviewRecord {
   counts: Partial<Record<DownloadStatus, number>>
   total: number
   downloadBps: number
+  storageUploadBps: number
 }
 
 export interface DownloaderActivityRecord {

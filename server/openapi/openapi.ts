@@ -5425,7 +5425,7 @@ function schemas() {
     DownloadOverview: {
       type: 'object',
       additionalProperties: false,
-      required: ['counts', 'downloadBps'],
+      required: ['counts', 'downloadBps', 'storageUploadBps'],
       properties: {
         counts: {
           type: 'object',
@@ -5445,6 +5445,11 @@ function schemas() {
           type: 'integer',
           minimum: 0,
           description: 'The running downloads’ combined download speed in bytes per second.',
+        },
+        storageUploadBps: {
+          type: 'integer',
+          minimum: 0,
+          description: 'The running downloads’ combined speed into their storages in bytes per second.',
         },
       },
     },
@@ -6928,12 +6933,25 @@ function schemas() {
           description: 'Present with include=download: the linked download, or null before one is started.',
           type: ['object', 'null'],
           additionalProperties: false,
-          required: ['id', 'status', 'downloadedBytes', 'totalBytes'],
+          required: [
+            'id',
+            'status',
+            'stage',
+            'downloadedBytes',
+            'storageUploadedBytes',
+            'totalBytes',
+            'downloadBps',
+            'storageUploadBps',
+          ],
           properties: {
             id: { type: 'string' },
             status: { type: 'string' },
-            downloadedBytes: { type: 'integer' },
+            stage: { type: ['string', 'null'], enum: ['downloading', 'uploading', null] },
+            downloadedBytes: { type: 'integer', minimum: 0 },
+            storageUploadedBytes: { type: 'integer', minimum: 0 },
             totalBytes: { type: ['integer', 'null'] },
+            downloadBps: { type: 'integer', minimum: 0 },
+            storageUploadBps: { type: 'integer', minimum: 0 },
           },
         },
         createdAt: dateTime,

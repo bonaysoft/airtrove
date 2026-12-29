@@ -13,6 +13,7 @@ import {
 } from '@/shared/api'
 import { isLiveConnected } from '@/shared/lib/live'
 import { queryKeys } from '@/shared/lib/query-keys'
+import { transferPercent } from '@/shared/lib/transfer'
 
 const pageSize = 30
 const pollIntervalMs = 5_000
@@ -50,9 +51,20 @@ export function isRequestDownloadActive(request: RequestSummary) {
 }
 
 export function requestProgress(request: RequestSummary): number | null {
-  const download = request.download
-  if (!download?.totalBytes) return null
-  return Math.min(100, Math.round((download.downloadedBytes / download.totalBytes) * 100))
+  const transfer = requestTransfer(request)
+  return transfer && transferPercent(transfer.movedBytes, transfer.totalBytes)
+}
+
+// [spec: requests/upload-progress-shown]
+export function requestTransfer({ download }: RequestSummary) {
+  if (!download) return null
+  const uploading = download.stage === 'uploading'
+  return {
+    uploading,
+    movedBytes: uploading ? download.storageUploadedBytes : download.downloadedBytes,
+    totalBytes: download.totalBytes,
+    bps: download.status === 'running' ? (uploading ? download.storageUploadBps : download.downloadBps) : 0,
+  }
 }
 
 export function useRequests(filter: RequestFilter, requestedByUserId?: string, enabled = true) {
