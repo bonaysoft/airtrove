@@ -356,6 +356,13 @@ describe('how long a stored video runs [spec: downloads/tasks/archive/fake-film-
     expect(calls.reduce((sum, { start, end }) => sum + end - start + 1, 0)).toBeLessThan(media / 10)
   })
 
+  it('does not guess when an MP4 file has no header that gives a length', async () => {
+    const start = box('ftyp', Buffer.alloc(8))
+    expect((await lengthOf(join(start, box('moov', box('udta', Buffer.alloc(40)))), 'film.mp4')).length).toBeNull()
+    expect((await lengthOf(join(start, box('mdat', Buffer.alloc(40))), 'film.mp4')).length).toBeNull()
+    expect((await lengthOf(join(start, box('moov', mvhd(0, 100))), 'film.mp4')).length).toBeNull()
+  })
+
   it('reads nothing of a file that is no video container it knows', async () => {
     expect(await lengthOf(Buffer.alloc(100), 'film.avi')).toEqual({ length: null, calls: [] })
   })

@@ -94,6 +94,17 @@ describe('instantTransferFromDigest [spec: cloud-drives/instant-cross]', () => {
     })
   })
 
+  it('copies nothing when the drive cannot say whether the place is taken', async () => {
+    const drive = gateway({
+      locateUpload: async () => {
+        throw new Error('drive is down')
+      },
+    })
+    const deps = { storageGateways: { '123pan': drive } }
+    await expect(instantTransferFromDigest(deps as never, 'secret', INPUT)).resolves.toEqual({ kind: 'refused' })
+    expect(drive.createMultipartUpload).not.toHaveBeenCalled()
+  })
+
   it('hands the drive a hex digest in lowercase whatever case the share listed it in', async () => {
     const drive = gateway({
       createMultipartUpload: vi.fn(async () => ({ instant: true, providerUploadId: 'file-1', resultEtag: 'etag' })),
