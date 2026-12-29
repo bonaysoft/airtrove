@@ -1,4 +1,4 @@
-import { ResourceNotFoundError } from '@server/kernel/errors'
+import { ResourceNotFoundError, ResourceUnavailableError } from '@server/kernel/errors'
 import {
   type Identity,
   type MediaServerUser,
@@ -6,7 +6,7 @@ import {
   signInWithAppPassword,
   signOutAppPasswordSession,
 } from '@server/modules/identity'
-import type { StoredFileAccess } from '@server/modules/storage'
+import { displayPath, pathInStorage, type StoredFileAccess } from '@server/modules/storage'
 import { RELAY_REGIONS, type RelayRegion } from '@shared/types/storage'
 import type {
   AuthAdapter,
@@ -144,6 +144,24 @@ export function createJellyfinStorageRegistry(
         },
       }
     },
+  }
+}
+
+export function createJellyfinDisplayPath(
+  deps: Pick<LibraryDeps, 'storagesRepo'>,
+): NonNullable<JellyfinDeps['displayPath']> {
+  const { storagesRepo } = deps
+  if (!storagesRepo) throw new ResourceUnavailableError('Storages repository is not configured.')
+  const storages = new Map<string, ReturnType<typeof storagesRepo.get>>()
+  return async ({ storageId, path }) => {
+    if (storageId === FETCHED_SUBTITLE_STORAGE_ID) return path
+    let loading = storages.get(storageId)
+    if (!loading) {
+      loading = storagesRepo.get(storageId)
+      storages.set(storageId, loading)
+    }
+    const storage = await loading
+    return storage ? pathInStorage(storage, path) : displayPath(path)
   }
 }
 

@@ -3202,3 +3202,42 @@ it('[spec: jellyfin/stalled-drive-retried] dials a stalled drive again when a Je
     vi.doUnmock('cloudflare:sockets')
   }
 })
+
+it('[spec: jellyfin/path-names-storage] shows each version of a film under the name of its storage', async () => {
+  const drives = [
+    { name: 'Home S3', kind: 's3', bucket: 'media', options: {}, key: 'Airtrove/Movies/Film.mkv' },
+    {
+      name: 'My Drive',
+      kind: 'google_drive',
+      bucket: '1AbC',
+      options: { folderPath: 'Airtrove' },
+      key: 'folder-id:1AbC/Movies/Film.mkv',
+    },
+  ]
+  const tmdbId = 990_011
+  for (const { name, kind, bucket, options, key } of drives) {
+    const storageId = crypto.randomUUID()
+    await env.DB.prepare(
+      `INSERT INTO storages
+         (id, name, kind, endpoint, bucket, credentials_encrypted, options_json, created_at, updated_at)
+       VALUES (?, ?, ?, 'https://drive.test', ?, 'sealed', ?, 1, 1)`,
+    )
+      .bind(storageId, name, kind, bucket, JSON.stringify(options))
+      .run()
+    await fileVideo({ storageId, tmdbId, mediaType: 'movie', fileName: 'Film.mkv', objectKey: key })
+  }
+  const person = await signIn(`paths-${crypto.randomUUID().slice(0, 8)}`, 'user')
+  const client = jellyfinClient('paths-tv')
+  const { userId } = await client.signIn(person.name, (await createAppPassword(person.cookie)).password)
+  const film = (await listItems(client, userId as string, 'Movie')).find(
+    (item) => item.ProviderIds.Tmdb === String(tmdbId),
+  )
+
+  const read = async (path: string) => {
+    const { MediaSources } = (await (await client.request(path)).json()) as { MediaSources: Array<{ Path: string }> }
+    return MediaSources.map((source) => source.Path).sort()
+  }
+  const shown = ['/Home S3/Airtrove/Movies/Film.mkv', '/My Drive/Airtrove/Movies/Film.mkv']
+  expect(await read(`/Items/${film?.Id}/PlaybackInfo`)).toEqual(shown)
+  expect(await read(`/Users/${userId}/Items/${film?.Id}`)).toEqual(shown)
+})

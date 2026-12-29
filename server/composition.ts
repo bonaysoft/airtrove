@@ -36,6 +36,7 @@ import {
 } from './modules/library'
 import {
   createJellyfinAuth,
+  createJellyfinDisplayPath,
   createJellyfinLyrics,
   createJellyfinMusicGenres,
   createJellyfinPlayTargetFetch,
@@ -366,6 +367,7 @@ export async function createJellyfinDeps(env: Env): Promise<JellyfinDeps> {
     musicGenres: () => createJellyfinMusicGenres(deps, readResourceConfig(env).appOrigin),
     lyrics: createJellyfinLyrics(deps, storageCredentialsSecret(env)),
     fetchPlayTarget: createJellyfinPlayTargetFetch(deps),
+    displayPath: createJellyfinDisplayPath(deps),
   }
 }
 
