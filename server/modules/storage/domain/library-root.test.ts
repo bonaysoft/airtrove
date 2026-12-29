@@ -37,7 +37,7 @@ describe('library root and key', () => {
       name: 'Drive',
       kind: 'google_drive' as const,
       bucket: 'A',
-      options: { folderPath: 'Media/Airtrove' },
+      options: { folderPath: 'Media / Airtrove' },
     }
     expect(pathInStorage(drive, 'folder-id:A/Movies/Film.mkv')).toBe('/Drive/Media/Airtrove/Movies/Film.mkv')
     expect(pathInStorage(drive, 'Movies/Film.mkv')).toBe('/Drive/Media/Airtrove/Movies/Film.mkv')

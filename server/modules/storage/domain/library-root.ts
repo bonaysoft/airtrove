@@ -35,7 +35,7 @@ export function pathInStorage(storage: StorageLabel, key: string): string {
   const { folderId, path } = splitLibraryKey(key)
   const chosen = storage.bucket.trim() || 'root'
   const inChosenFolder = storage.kind === 'google_drive' && (folderId === null || folderId === chosen)
-  const folder = inChosenFolder ? storage.options.folderPath : undefined
+  const folder = inChosenFolder ? storage.options.folderPath?.replaceAll(' / ', '/') : undefined
   const name = storage.name.replace(/[/\\]+/gu, '-')
   return `/${[name, folder, path.replace(/^\/+/u, '')].filter(Boolean).join('/')}`
 }
