@@ -8,7 +8,7 @@ import type { AlignedTrackItem } from '../domain/album-edition'
 import { PROVIDERS } from '../domain/item-keys'
 import type { AlbumTrack } from '../domain/music-file'
 import type { FileMediaInfo, MusicLibraryAlbumRecord, MusicLibraryRepo, MusicLibraryTrackRow } from '../ports'
-import { chunks, type Db, externalIdOf, itemsByExternalIds, liveItem } from './jf'
+import { chunks, type Db, externalIdOf, itemsByExternalIds, liveItem, lookupProviders } from './jf'
 import { artworkWrites } from './music-artwork'
 
 const albumItem = alias(jfMediaItems, 'album_item')
@@ -298,6 +298,30 @@ export function createMusicLibraryRepo(db: Db): MusicLibraryRepo {
         for (const row of rows) if (row.id) held.add(airMetaKey('album', row.id))
       }
       return [...held]
+    },
+
+    async heldSongKeys(albumKey, songKeys) {
+      const id = await albumItemOf(db, albumKey)
+      if (!id) return []
+      const songs = songKeys.flatMap((key) => airMetaIdOf(key, 'song') ?? [])
+      const rows = await db
+        .selectDistinct({ id: jfMediaItemExternalIds.externalId })
+        .from(jfMediaFiles)
+        .innerJoin(jfMediaItems, eq(jfMediaItems.id, jfMediaFiles.itemId))
+        .innerJoin(albumItem, eq(albumItem.id, jfMediaItems.parentId))
+        .innerJoin(storages, enabledStorage)
+        .innerJoin(jfMediaItemExternalIds, eq(jfMediaItemExternalIds.itemId, jfMediaItems.id))
+        .where(
+          heldTrack(
+            and(
+              eq(albumItem.id, id),
+              inArray(jfMediaItemExternalIds.provider, lookupProviders(PROVIDERS.airmetaSong, songs)),
+              inArray(jfMediaItemExternalIds.externalId, idList(songs)),
+              isNull(jfMediaItemExternalIds.deletedAt),
+            ),
+          ),
+        )
+      return rows.map((row) => airMetaKey('song', row.id))
     },
 
     async albumGenres() {

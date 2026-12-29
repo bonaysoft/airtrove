@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
-import { jfMediaFiles, jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
+import { jfMediaFiles, jfMediaItemExternalIds, jfMediaItems, storages } from '@server/db/schema'
 import { airMetaKey } from '@shared/media-key'
 import { and, eq, isNull } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/sqlite-proxy'
@@ -11,6 +11,7 @@ import { joinSongsLeftByMovedFiles } from '../usecases/moved-songs'
 import { keepSongOfMovedFile } from '../usecases/source-song-identity'
 import { createLibraryCatalog } from './catalog'
 import type { Db } from './jf'
+import { createMusicLibraryRepo } from './music'
 import { createSongsRepo } from './songs'
 
 const SONG = 'mb-00000000-0000-4000-8000-000000000001'
@@ -536,4 +537,65 @@ describe('an unheld standalone recording of a held song [spec: library/join-move
       expect.arrayContaining([`airmeta-song:${SONG}`, `airmeta-standalone-song:${SONG}`]),
     )
   })
+})
+
+it('counts an album track with a file as held by every AirMeta id it answers to [spec: music/get/albums/album-song-held-by-any-id]', async () => {
+  const ALIAS = 'mb-00000000-0000-4000-8000-000000000004'
+  using database = migrated()
+  const { db } = database
+  const lifecycle = { createdAt: 1, updatedAt: 1 }
+  await db.insert(storages).values({
+    id: 'drive',
+    name: 'Drive',
+    kind: 's3',
+    endpoint: 'https://s3.test',
+    bucket: 'media',
+    credentialsEncrypted: 'sealed',
+    ...lifecycle,
+  })
+  const item = (id: string, type: 'MusicAlbum' | 'Audio', parentId: string | null) => ({
+    id,
+    type,
+    parentId,
+    title: id,
+    sortTitle: id,
+    details: {},
+    addedAt: 1,
+    ...lifecycle,
+  })
+  await db.insert(jfMediaItems).values(item('album', 'MusicAlbum', null))
+  await db.insert(jfMediaItems).values([item('held', 'Audio', 'album'), item('missing', 'Audio', 'album')])
+  const id = (itemId: string, provider: string, externalId: string) => ({
+    id: `${itemId}-${externalId}`,
+    itemId,
+    provider,
+    externalId,
+    ...lifecycle,
+  })
+  await db
+    .insert(jfMediaItemExternalIds)
+    .values([
+      id('album', PROVIDERS.airmetaAlbum, ALBUM),
+      id('held', PROVIDERS.airmetaSong, SONG),
+      id('held', PROVIDERS.airmetaSong, ALIAS),
+      id('missing', PROVIDERS.airmetaSong, OTHER),
+    ])
+  await db.insert(jfMediaFiles).values({
+    id: 'file',
+    itemId: 'held',
+    storageId: 'drive',
+    remoteId: 'file',
+    remotePath: 'Artist/Album/Song.mp3',
+    fileName: 'Song.mp3',
+    size: 1,
+    container: 'mp3',
+    ...lifecycle,
+  })
+  const library = createMusicLibraryRepo(db)
+  const key = (song: string) => airMetaKey('song', song)
+  const asked = [key(ALIAS), key(SONG), key(OTHER)]
+
+  expect((await library.heldSongKeys(airMetaKey('album', ALBUM), asked)).sort()).toEqual([key(SONG), key(ALIAS)])
+  expect(await library.heldSongKeys(airMetaKey('album', ALBUM), [key(ALIAS)])).toEqual([key(ALIAS)])
+  expect(await library.heldSongKeys(airMetaKey('album', OTHER), asked)).toEqual([])
 })

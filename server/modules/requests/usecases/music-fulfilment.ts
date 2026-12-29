@@ -83,10 +83,8 @@ export function fillingSongBySong(downloads: readonly DownloadRecord[]): boolean
   return downloads.some((download) => isSongDownload(download) || download.status === 'completed')
 }
 
-export async function fulfilAlbumSongBySong(
-  run: FulfilmentRun,
-  heldTracks?: readonly { songKey: string | null }[],
-): Promise<FulfilmentOutcome> {
+// [spec: music/get/albums/album-song-held-by-any-id]
+export async function fulfilAlbumSongBySong(run: FulfilmentRun): Promise<FulfilmentOutcome> {
   const { deps, request, now, interval } = run
   const album = await askOnce(() => readMusicAlbum(deps, request.mediaKey))
   if (!album) return later(run)
@@ -110,15 +108,16 @@ export async function fulfilAlbumSongBySong(
   )
   if (songs.length === 0) return wait(run, 'no-release', now + interval)
   const held = new Set(
-    (heldTracks ?? (await deps.musicLibraryRepo.listTracks(albumKey))).flatMap((row) =>
-      row.songKey ? [row.songKey] : [],
+    await deps.musicLibraryRepo.heldSongKeys(
+      albumKey,
+      songs.map((song) => song.songKey),
     ),
   )
   const coming = comingSongs(await run.downloads())
   const missing = songs.filter((song) => !held.has(song.songKey))
   if (missing.length === 0) {
-    if (await run.completeIfHeld()) return { kind: 'skipped' }
-    return wait(run, 'no-release', now + interval)
+    await run.complete()
+    return { kind: 'skipped' }
   }
   const started: string[] = []
   let unserved = 0

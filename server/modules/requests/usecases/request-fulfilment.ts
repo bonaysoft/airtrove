@@ -483,10 +483,13 @@ async function createView(deps: Deps, request: RequestRecord, now: number): Prom
       const [held] = await deps.libraryCatalog.holdsItems([itemId])
       const also = kind.alsoCompletedBy(request)
       if (!held && !(also.length > 0 && (await deps.libraryCatalog.holds(also)).some(Boolean))) return false
+      return view.complete(itemId)
+    },
+    async complete(itemId = request.itemId) {
       const completed = await deps.requestsRepo.transition(
         request.id,
         'approved',
-        { status: 'completed', ...(itemId === request.itemId ? {} : { itemId }) },
+        { status: 'completed', ...(itemId && itemId !== request.itemId ? { itemId } : {}) },
         now,
       )
       if (!completed) return false

@@ -1721,8 +1721,21 @@ describe('music requests fetched song by song [spec: music/get/albums/album-song
     const held = [{ songKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111' }]
     vi.mocked(deps.musicLibraryRepo.listTracks).mockResolvedValue(held as never)
     await fulfilRequest(deps, env, 'request-1')
-    expect(fulfilAlbumSongBySong).toHaveBeenCalledWith(expect.anything(), held)
+    expect(fulfilAlbumSongBySong).toHaveBeenCalledOnce()
     expect(searches).toEqual([])
+  })
+
+  it('completes the album when every song is held though an unnumbered track of an old edition has no file [spec: music/get/albums/album-song-held-by-any-id]', async () => {
+    vi.mocked(fulfilAlbumSongBySong).mockImplementationOnce(async (run) => {
+      expect(await run.completeIfHeld()).toBe(false)
+      expect(await run.complete()).toBe(true)
+      expect(await run.complete()).toBe(false)
+      return { kind: 'skipped' }
+    })
+    const { deps, put, record } = createDeps({ releases: {} })
+    await put(requestRecord({ mediaKey: ALBUM }))
+    await fulfilRequest(deps, env, 'request-1')
+    expect(await record('request-1')).toMatchObject({ status: 'completed', fulfilment: null, fulfilmentMessage: null })
   })
 
   it('fetches an album no indexer lists whole song by song, after searching for the album', async () => {

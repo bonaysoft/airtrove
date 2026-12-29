@@ -163,6 +163,7 @@ function fakeDeps(rows: MusicLibraryTrackRow[] = []) {
       [...new Set(albumFiles.map((row) => row.album.albumKey))].filter((key) => keys.includes(key)),
     recordArtwork: async () => {},
     albumTrackItems: async () => null,
+    heldSongKeys: async () => [],
     alignAlbumTracks: async () => {},
   }
   return { deps: { musicLibraryRepo: repo, musicGenreGraph: async () => new Map() } as unknown as Deps }

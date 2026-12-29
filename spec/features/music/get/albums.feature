@@ -31,6 +31,14 @@ Feature: Getting an album
     And a song no indexer lists does not hold up the rest
     And the request is completed once the library holds every song of the album
 
+  @music/get/albums/album-song-held-by-any-id @unit
+  Scenario: A song the library holds under another of its catalog identifiers is not fetched again
+    Given an approved request for an album whose songs are all in the library
+    And the catalog has since merged one of them, so that the library knows it by two identifiers
+    When the request is fulfilled
+    Then no song is downloaded again
+    And the request is completed, even when a track left from an earlier edition of the album has no file
+
   @music/get/albums/album-not-taken-from-one-song @unit
   Scenario: A release of one song is never taken for its album
     Given an approved request for an album, and an indexer that lists one of its songs under the album's name
