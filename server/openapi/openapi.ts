@@ -1869,6 +1869,11 @@ function schemas() {
     },
     error: nullableString,
     failureCode: failureCodeProperty,
+    leftOutFiles: {
+      type: 'array',
+      description: 'The files of the download Airtrove did not archive, each with why, as of its last manifest.',
+      items: { $ref: '#/components/schemas/LeftOutFile' },
+    },
     createdAt: dateTime,
     updatedAt: dateTime,
     completedAt: nullableDateTime,

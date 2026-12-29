@@ -169,8 +169,9 @@ Feature: Progress and live following
   Scenario: A failed download says why in the member's language
     Given a download whose node failed it for a reason it named
     When a member looks at it on the Downloads page, or an administrator opens it under Admin › Downloads › Tasks
-    Then it shows that reason in their language, with the node's own message kept for a closer look
-    And a failure without a named reason shows the message as it was
+    Then it shows the most specific reason Airtrove knows in their language, such as the storage already having another file there or its space having run out
+    And the original message can be read in full, without hovering
+    And a failure Airtrove does not recognise shows the message as it was
 
   @downloads/tasks/progress/previous-node-accepted @api
   Scenario: An instance accepts progress from a node of the previous release

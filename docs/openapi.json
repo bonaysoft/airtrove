@@ -48528,6 +48528,7 @@
           "pausable",
           "error",
           "failureCode",
+          "leftOutFiles",
           "createdAt",
           "updatedAt",
           "completedAt"
@@ -48736,6 +48737,13 @@
             ],
             "description": "Why its node failed it, beside the node’s own message in error; null when it did not fail on a node that names a reason."
           },
+          "leftOutFiles": {
+            "type": "array",
+            "description": "The files of the download Airtrove did not archive, each with why, as of its last manifest.",
+            "items": {
+              "$ref": "#/components/schemas/LeftOutFile"
+            }
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -48853,6 +48861,7 @@
           "pausable",
           "error",
           "failureCode",
+          "leftOutFiles",
           "createdAt",
           "updatedAt",
           "completedAt",
@@ -49066,6 +49075,13 @@
               null
             ],
             "description": "Why its node failed it, beside the node’s own message in error; null when it did not fail on a node that names a reason."
+          },
+          "leftOutFiles": {
+            "type": "array",
+            "description": "The files of the download Airtrove did not archive, each with why, as of its last manifest.",
+            "items": {
+              "$ref": "#/components/schemas/LeftOutFile"
+            }
           },
           "createdAt": {
             "type": "string",

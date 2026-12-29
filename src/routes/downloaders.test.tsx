@@ -139,6 +139,7 @@ function taskFields(overrides: Partial<AdminDownloadTask>): AdminDownloadTask {
     connections: null,
     seeders: null,
     failureCode: null,
+    leftOutFiles: [],
     pausable: false,
     error: null,
     createdAt: hoursAgo(2),
@@ -758,6 +759,7 @@ describe('Admin › Downloads › Tasks', () => {
       ...failed,
       error: 'upload: movie.mkv: storage rejected part 1 with HTTP 403',
       failureCode: 'storage-rejected' as const,
+      leftOutFiles: [{ path: 'movie-sample.mkv', reason: 'junk' as const }],
     }
     server.use(
       http.get('/api/node-tasks', () => HttpResponse.json(page([coded]))),
@@ -776,8 +778,11 @@ describe('Admin › Downloads › Tasks', () => {
     renderApp('/admin/downloaders?tab=tasks&task=task-fail')
 
     const detail = await screen.findByRole('dialog', { name: 'Task details' })
-    const reason = await within(detail).findByText('The storage refused the uploaded files.')
-    expect(reason).toHaveAttribute('title', 'upload: movie.mkv: storage rejected part 1 with HTTP 403')
+    const reason = await within(detail).findByRole('region', { name: 'Reason' })
+    expect(within(reason).getByText('The storage refused the uploaded data (HTTP 403).')).toBeInTheDocument()
+    expect(within(reason).getByText('upload: movie.mkv: storage rejected part 1 with HTTP 403')).toBeVisible()
+    expect(within(reason).getByText('movie-sample.mkv')).toBeInTheDocument()
+    expect(within(detail).getByText('Failed')).toBeInTheDocument()
   })
 
   it('pauses a download running on its node and resumes it', async () => {

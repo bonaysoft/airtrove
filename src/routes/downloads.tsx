@@ -1,5 +1,5 @@
 import { downloadTaskGroup } from '@shared/download-task-groups'
-import type { DownloadSummary, DownloadTaskStatus, DownloadWork, LeftOutFile } from '@shared/types/acquisition'
+import type { DownloadSummary, DownloadWork, LeftOutFile } from '@shared/types/acquisition'
 import {
   ArchiveRestore,
   BrushCleaning,
@@ -18,11 +18,12 @@ import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { getTmdbLanguage } from '@/app/i18n'
 import { useAuth } from '@/app/providers/auth'
-import { AdminBar } from '@/features/admin/admin-ui'
+import { AdminBar, spokenDay } from '@/features/admin/admin-ui'
 import { DownloadPlayerDialog } from '@/features/downloads/download-player-dialog'
 import { DownloaderSetupLink } from '@/features/downloads/downloader-missing-notice'
 import { FilterBar, Segments } from '@/features/title/films-chrome'
-import { downloadActionError, failureText } from '@/shared/lib/download-labels'
+import { downloadActionError } from '@/shared/lib/download-labels'
+import { downloadNote, downloadStatusText, failureMessage } from '@/shared/lib/download-outcome'
 import {
   downloadStatusFilters,
   type DownloadStatusFilterOption as StatusFilter,
@@ -38,6 +39,7 @@ import { useDownloaderMissing } from '@/shared/lib/hooks/use-onboarding'
 import { movingFirst } from '@/shared/lib/transfer'
 import { Button } from '@/shared/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/shared/ui/empty'
+import { LeftOutFileList } from '@/shared/ui/left-out-files'
 import {
   rowButtonClass,
   sizeLabel,
@@ -115,7 +117,7 @@ export function DownloadsPage() {
                   ? t('downloadFilterAll')
                   : status === 'running'
                     ? t('nodeTasksGroup_active')
-                    : getStatusLabel(status, t),
+                    : downloadStatusText({ status }, t),
               count: overview.counts[status],
             }))}
             onChange={changeStatusFilter}
@@ -193,7 +195,7 @@ function isPlayable(task: DownloadSummary): boolean {
 }
 
 function DownloadRow({ task, onPlay }: { task: DownloadSummary; onPlay: () => void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const work = task.work ?? null
   const title = work?.title ?? getDisplayTitle(task.name)
   const retry = useRetryDownload()
@@ -310,20 +312,13 @@ function DownloadRow({ task, onPlay }: { task: DownloadSummary; onPlay: () => vo
         title={title}
         meta={[...meta, sizeLabel(task.totalBytes)]}
         work={work}
-        outcomeHint={task.errorMessage ?? undefined}
-        outcome={
+        still
+        note={
           handedOff
             ? t('downloadHandedOff')
-            : group === 'failed'
-              ? fake
-                ? t('downloadProbablyFake', { file: fake.fileMinutes, film: fake.filmMinutes })
-                : (failureText(task.failureCode, task.errorMessage, t) ?? getStatusLabel(task.status, t))
-              : task.queueReason && task.status === 'queued'
-                ? t(`downloadQueueReason_${task.queueReason}`)
-                : group === 'queued'
-                  ? getStatusLabel(task.status, t)
-                  : null
+            : downloadNote(task, task.errorMessage, spokenDay(task.completedAt ?? task.updatedAt, t, i18n.language), t)
         }
+        message={group === 'failed' ? failureMessage(task.errorMessage) : null}
         actions={
           group === 'failed' ? (
             <>
@@ -378,23 +373,10 @@ function LeftOutFiles({ files }: { files: LeftOutFile[] }) {
         <summary className="cursor-pointer text-muted-foreground">
           {t('downloadLeftOutCount', { count: files.length })}
         </summary>
-        <ul aria-label={t('downloadLeftOutTitle')} className="mt-2 space-y-1.5">
-          {files.map((file) => (
-            <li key={file.path} className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-3">
-              <span className="min-w-0 break-all font-mono text-xs">{file.path}</span>
-              <span className="shrink-0 text-muted-foreground text-xs">
-                {t(`downloadLeftOutReason_${file.reason}`)}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <LeftOutFileList files={files} />
       </details>
     </li>
   )
-}
-
-function getStatusLabel(status: DownloadTaskStatus, t: (key: string) => string) {
-  return status === 'completed' ? t('downloadStatusCompleted') : t(`downloadStatus_${status}`)
 }
 
 function getWorkMeta(work: DownloadWork, t: (key: string) => string) {

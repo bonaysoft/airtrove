@@ -1,14 +1,8 @@
-import type { DownloadFailureCode } from '@shared/downloads'
 import type { DownloadTaskStatus } from '@shared/types/acquisition'
 import { ApiError } from '@/shared/api'
 
 type Translate = (key: string, options?: { count: number }) => string
 type MessageTranslate = (key: string, options?: { name: string }) => string
-
-// [spec: downloads/tasks/progress/failure-reason-shown]
-export function failureText(failureCode: DownloadFailureCode | null, message: string | null, t: Translate) {
-  return failureCode ? t(`downloadFailure_${failureCode}`) : message
-}
 
 // [spec: downloads/tasks/progress/connections-and-seeders-shown]
 export function peersLabel(

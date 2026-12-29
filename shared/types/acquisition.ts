@@ -586,6 +586,8 @@ export interface DownloadSummary extends Omit<DownloadTaskSummary, 'sourceUri' |
   resourceKey: string
   resourceKind: 'search_result'
   leftOutFiles: LeftOutFile[]
+  updatedAt: string
+  completedAt: string | null
 }
 
 export interface DownloadFile {
@@ -651,6 +653,7 @@ export interface AdminDownloadTask {
   pausable: boolean
   error: string | null
   failureCode: DownloadFailureCode | null
+  leftOutFiles: LeftOutFile[]
   createdAt: string
   updatedAt: string
   completedAt: string | null
