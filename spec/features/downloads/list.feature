@@ -23,6 +23,12 @@ Feature: Download list
     And each state filter shows its count and narrows the list
     And clearing completed removes the completed downloads
 
+  @downloads/list/moving-first @unit
+  Scenario: Downloads that move or wait come first, and ended ones stay newest first
+    Given downloads that are running, queued, completed and failed
+    When a member opens Downloads, or an administrator opens the task list
+    Then the running ones come first, then the queued ones, then the ended ones newest first, whether they completed or failed
+
   @downloads/list/both-speeds-summed @api
   Scenario: The Downloads page's summary carries the speed of downloading and of uploading
     Given a member with one download still downloading and another uploading to its storage

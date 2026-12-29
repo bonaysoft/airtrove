@@ -213,6 +213,11 @@ function HostedCard({ node, tasks }: { node: DownloaderSummary; tasks: AdminDown
               .join(' · ') || t('hostedDownloadManaged')}
           </small>
         </div>
+        {node.enabled && node.healthStatus === 'online' ? (
+          <span className="shrink-0 text-[13px]">
+            <TransferSpeeds downloadBps={node.activity?.downloadBps ?? 0} uploadBps={storageUploadSpeed(tasks)} />
+          </span>
+        ) : null}
         <DotLabel tone={hostedTone(node)}>{hostedStatus(node, t)}</DotLabel>
         <button type="button" className={adminButtonClass} disabled={sync.isPending} onClick={() => sync.mutate()}>
           <AdminGlyph name="refresh" />

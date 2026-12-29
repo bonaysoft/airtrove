@@ -1,7 +1,7 @@
 import { downloadTaskGroup } from '@shared/download-task-groups'
 import type { DownloadTaskStatus, DownloadWork } from '@shared/types/acquisition'
 import { ArrowDown, ArrowUp, BookOpen, Clapperboard, Disc3 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { peersLabel } from '@/shared/lib/download-labels'
 import { formatSize, formatSizeOf, formatSpeed } from '@/shared/lib/format-size'
@@ -25,6 +25,7 @@ type Work = Pick<DownloadWork, 'kind' | 'imageUrl'> | null
 
 export function TransferArt({ work, className }: { work: Work; className?: string }) {
   const square = work?.kind === 'album' || work?.kind === 'song'
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null)
   const Icon = square ? Disc3 : work?.kind === 'book' ? BookOpen : Clapperboard
   return (
     <span
@@ -35,8 +36,14 @@ export function TransferArt({ work, className }: { work: Work; className?: strin
         className,
       )}
     >
-      {work?.imageUrl ? (
-        <img src={work.imageUrl} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
+      {work?.imageUrl && work.imageUrl !== brokenUrl ? (
+        <img
+          src={work.imageUrl}
+          alt=""
+          loading="lazy"
+          onError={() => setBrokenUrl(work.imageUrl)}
+          className="absolute inset-0 size-full object-cover"
+        />
       ) : (
         <span className="absolute inset-0 grid place-items-center text-ink-3">
           <Icon className="size-1/2" strokeWidth={1.6} />
