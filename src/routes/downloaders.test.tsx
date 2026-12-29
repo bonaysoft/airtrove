@@ -425,6 +425,18 @@ describe('Admin › Downloads › Nodes', () => {
     )
   })
 
+  it('shows hosted download’s speed into the storage too [spec: downloads/nodes/storage-upload-speed]', async () => {
+    serveNodes(
+      [hosted],
+      [task({ downloaderId: hosted.id, stage: 'uploading', downloadBps: 0, storageUploadBps: 8 * MB })],
+    )
+    renderApp('/admin/downloaders')
+
+    const row = await screen.findByRole('listitem', { name: 'Oppenheimer' })
+    expect(within(row).getAllByText('8 MB/s').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('8 MB/s').some((speed) => !row.contains(speed))).toBe(true)
+  })
+
   it('names no handoff when no other node is online', async () => {
     serveNodes([office], [])
     renderApp('/admin/downloaders')
