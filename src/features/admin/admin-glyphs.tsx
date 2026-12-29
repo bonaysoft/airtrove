@@ -75,6 +75,19 @@ const GLYPHS = {
       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
     </>
   ),
+  direct: (
+    <>
+      <circle cx="4.5" cy="12" r="2.5" />
+      <path d="M7 12h14M17 8l4 4-4 4" />
+    </>
+  ),
+  relay: (
+    <>
+      <circle cx="4.5" cy="17.5" r="2.5" />
+      <circle cx="12" cy="6.5" r="3" />
+      <path d="m6 15.4 4.3-6.4M13.7 9l6.8 9M20.7 13v5.2h-5.2" />
+    </>
+  ),
   chevd: <path d="m6 9 6 6 6-6" />,
   play: (
     <path

@@ -254,19 +254,25 @@ test('scanning a storage starts in one click and files every media kind under it
     await expect(card).toBeVisible()
     await card.getByRole('button', { name: 'Scan', exact: true }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(card.getByText(/4 files imported/)).toBeVisible({ timeout: 15_000 })
-    await expect(card.getByText('1 not identified')).toBeVisible()
+    await expect(card.getByRole('link', { name: '1 not identified' })).toHaveAttribute(
+      'href',
+      `/admin/storages?match=1&storage=${storage.id}`,
+      { timeout: 15_000 },
+    )
+    const details = page.getByRole('dialog', { name: 'Scan of Scan S3' })
+    const openDetails = async () => {
+      await card.getByRole('button', { name: /^More for/ }).click()
+      await page.getByRole('menuitem', { name: 'Scan details' }).click()
+    }
+    await openDetails()
+    await expect(details.getByText(/Added 4/)).toBeVisible()
     const metric = (label: string) =>
-      card
+      details
         .locator('dl div')
         .filter({ has: page.getByText(label, { exact: true }) })
         .locator('dd')
     await expect(metric('Unidentified')).toHaveText('1')
     await expect(metric('Failed')).toHaveText('1')
-    await expect(card.getByRole('link', { name: 'Match them' })).toHaveAttribute(
-      'href',
-      `/admin/storages?match=1&storage=${storage.id}`,
-    )
 
     const mediaKeys = async (path: string) => {
       const { items } = (await (await request.get(path)).json()) as { items: Array<{ mediaKey: string }> }
@@ -292,9 +298,12 @@ test('scanning a storage starts in one click and files every media kind under it
     expect(
       searched.map((read) => [read.pathname, read.searchParams.get('q'), read.searchParams.get('artistName')]),
     ).toEqual([['/api/music/albums', 'OK Computer', 'Radiohead']])
+    await page.keyboard.press('Escape')
+    await expect(details).toHaveCount(0)
     await card.getByRole('button', { name: 'Scan', exact: true }).click()
+    await expect(card.getByRole('button', { name: 'Scan', exact: true })).toBeEnabled({ timeout: 15_000 })
+    await openDetails()
     await expect(metric('Skipped')).toHaveText('4', { timeout: 15_000 })
-    await expect(card.getByRole('button', { name: 'Scan', exact: true })).toBeEnabled()
     expect(batches.flat()).toHaveLength(1)
     await expect(card.getByText('1 not identified')).toBeVisible()
   } finally {
@@ -323,7 +332,7 @@ test('edits custom media directories and previews them in Routing rules [spec: s
   await page.goto('/admin/storages')
   const card = page.getByRole('article', { name: 'Media Vault' })
   await expect(card).toBeVisible()
-  await card.getByRole('button', { name: /Media Vault/ }).click()
+  await card.getByRole('button', { name: /^More for/ }).click()
   await page.getByRole('menuitem', { name: 'Edit storage' }).click()
   await expect(page.getByText('Basics & status')).toBeVisible()
   await page.getByRole('button', { name: /Media folders/i }).click()

@@ -128,7 +128,7 @@ Feature: Cloud drives
   Scenario: A free Quark storage warns the administrator that playback is low resolution
     Given a connected Quark storage whose account is on the free tier
     When an administrator opens Admin › Storages
-    Then the storage card explains that a free Quark account plays only low-resolution transcodes
+    Then the tip of the card's Free badge explains that a free Quark account plays only low-resolution transcodes
     And a paid Quark storage, a Quark storage whose tier is unknown, and other free drives do not show that notice
 
   @cloud-drives/quark-hls-playback @unit
@@ -175,8 +175,8 @@ Feature: Cloud drives
   @cloud-drives/playback-line-tested @web
   Scenario: An administrator compares a drive's playback lines and switches to one
     Given a drive with a film in the library
-    When the administrator opens its playback lines and starts the speed test
-    Then each line is timed in turn from the administrator's own browser, and the fastest is marked
+    When the administrator opens its playback lines from the icon on its card, which tells direct from relayed, and starts the speed test
+    Then the lines are timed five at a time from the administrator's own browser, and the fastest is marked
     And a line that fails or that the browser may not time says so, and the others are still timed
     And the drive changes to another line only when the administrator switches to it
 

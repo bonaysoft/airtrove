@@ -1204,7 +1204,7 @@ export function AddStorageWizard({
                         valuePath={form.folderPath}
                         onSelect={({ locator, path }) =>
                           updateForm({
-                            folderPath: path.join(' / '),
+                            folderPath: path.join('/'),
                             ...(preset.kind === 'google_drive'
                               ? { bucket: locator || 'root' }
                               : { prefix: locator, ...(locator ? {} : { folderPath: '' }) }),

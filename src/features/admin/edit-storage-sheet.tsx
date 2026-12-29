@@ -48,6 +48,7 @@ import {
   driveCredentialsError,
   emptyDriveFields,
   parseCapacityInput,
+  plainFolderPath,
 } from '@/features/admin/storage-presets'
 import { authorizeZpan } from '@/features/admin/zpan-authorization'
 import { checkStorageHealth, deleteStorage, getStorage, updateStorage } from '@/shared/api'
@@ -93,7 +94,7 @@ function fromSummary(item: StorageSummary): EditStorageFormState {
     bucket: item.bucket,
     region: item.region,
     prefix: item.prefix ?? '',
-    folderPath: item.folderPath ?? '',
+    folderPath: plainFolderPath(item.folderPath),
     directories: createStorageDirectoriesForm(item.directories),
     capacityLimit: capacity.value,
     capacityUnit: capacity.unit,
@@ -645,7 +646,7 @@ export function EditStorageSheet({
                     onSelect={({ locator, path }) =>
                       updateForm(
                         form.kind === 'google_drive'
-                          ? { bucket: locator || 'root', folderPath: path.join(' / ') }
+                          ? { bucket: locator || 'root', folderPath: path.join('/') }
                           : { prefix: locator },
                       )
                     }
