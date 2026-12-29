@@ -286,6 +286,7 @@ export interface MusicLibraryRepo {
   }): Promise<{ rows: MusicLibraryTrackRow[]; total: number }>
   albumGenres(): Promise<string[]>
   heldAlbumKeys(albumKeys: readonly string[]): Promise<string[]>
+  heldSongKeys(albumKey: string, songKeys: readonly string[]): Promise<string[]>
   albumTrackItems(albumKey: string): Promise<{ albumItemId: string; items: AlbumTrackItem[] } | null>
   alignAlbumTracks(albumItemId: string, albumId: string, items: readonly AlignedTrackItem[]): Promise<void>
 }

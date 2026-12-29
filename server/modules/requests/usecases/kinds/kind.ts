@@ -64,6 +64,7 @@ export interface RequestView {
   downloads(): Promise<DownloadRecord[]>
   note(patch: RequestFulfilmentPatch): Promise<void>
   completeIfHeld(): Promise<boolean>
+  complete(itemId?: string | null): Promise<boolean>
 }
 
 export interface FulfilmentRun extends RequestView {

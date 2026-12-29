@@ -76,7 +76,7 @@ export function createMusicRequestKind(library: MusicLibraryKind, acquisition: A
       if (fillingSongBySong(downloads)) {
         const held = await run.deps.musicLibraryRepo.listTracks(run.request.mediaKey)
         if (held.length > 0 || downloads.some((item) => isSongDownload(item) && ACTIVE_DOWNLOAD.has(item.status))) {
-          return fulfilAlbumSongBySong(run, held)
+          return fulfilAlbumSongBySong(run)
         }
         if (await waitingForFiling(run, newest)) return { kind: 'skipped' }
       }

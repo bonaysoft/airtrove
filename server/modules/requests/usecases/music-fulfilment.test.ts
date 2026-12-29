@@ -146,7 +146,9 @@ function fixture(
       })),
     },
     musicLibraryRepo: {
-      listTracks: vi.fn(async () => (options.held ?? []).map((songKey) => ({ songKey }))),
+      heldSongKeys: vi.fn(async (_albumKey: string, keys: string[]) =>
+        keys.filter((songKey) => options.held?.includes(songKey)),
+      ),
     },
     musicIds: {
       get: vi.fn(async () => (options.pendingIds ? null : { airmeta: { song: `mb-${REC}`, album: `mb-${RG}` } })),
@@ -184,13 +186,13 @@ function fixture(
       interval: DAY,
       downloads: async () => downloads,
       note: vi.fn(async () => undefined),
-      completeIfHeld: vi.fn(async () => (options.held ?? []).length === 2),
+      complete: vi.fn(async () => true),
       search,
       start,
       take,
     } as unknown as FulfilmentRun & {
       note: ReturnType<typeof vi.fn>
-      completeIfHeld: ReturnType<typeof vi.fn>
+      complete: ReturnType<typeof vi.fn>
       search: typeof search
       start: typeof start
       take: typeof take
@@ -332,7 +334,7 @@ describe('albums no indexer lists whole [spec: music/get/albums/album-song-by-so
   it('completes the album once the library holds every song', async () => {
     const run = fixture({ held: [SONG, SONG2] }).run(ALBUM, NOW)
     expect(await fulfilAlbumSongBySong(run)).toEqual({ kind: 'skipped' })
-    expect(run.completeIfHeld).toHaveBeenCalledOnce()
+    expect(run.complete).toHaveBeenCalledOnce()
     expect(run.search).not.toHaveBeenCalled()
   })
 
