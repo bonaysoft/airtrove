@@ -1573,7 +1573,6 @@ describe('StoragesPage', () => {
         region: 'auto',
         prefix: 'Airtrove',
         forcePathStyle: true,
-        playbackRoute: null,
         isDefault: true,
         credentials: { accessKeyId: 'r2-key', secretAccessKey: 'r2-secret' },
       })

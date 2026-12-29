@@ -1,9 +1,9 @@
-import { ResourceNotFoundError } from '@server/kernel/errors'
+import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
-import type { StoredFileAccess } from '@server/modules/storage'
+import type { StoredFileAccess, StoredFileRequest } from '@server/modules/storage'
 import { describe, expect, it, vi } from 'vitest'
 import type { LibraryDeps as Deps } from './deps'
-import { openIndexedFile } from './library-files'
+import { openIndexedFile, openPlaybackSample } from './library-files'
 
 const secret = '0123456789abcdef0123456789abcdef'
 
@@ -99,5 +99,41 @@ describe('playing a file of the media index', () => {
     }
     expect(locateUpload).toHaveBeenCalledTimes(3)
     expect(entries.size).toBe(1)
+  })
+})
+
+describe('[spec: cloud-drives/playback-line-sample] a sample to time a playback line with', () => {
+  const url = 'https://dl.example.test/film.mkv'
+  const harness = (request: StoredFileRequest) => {
+    const fetchFile = vi.fn(async () => new Response('film', { status: 206 }))
+    const deps = {
+      mediaFilesRepo: {
+        largestIn: async (id: string) => (id === 'drive' ? { objectKey: 'film.mkv' } : null),
+      },
+      storedFileAccessCache: { get: async () => ({ kind: request.hls ? 'hls' : 'proxy', request }) },
+      storedFileProxy: { fetch: fetchFile },
+    } as unknown as Deps
+    return { deps, fetchFile }
+  }
+
+  it('reads the start of the largest file along the line asked for', async () => {
+    const { deps, fetchFile } = harness({ url, headers: {} })
+    const sample = await openPlaybackSample(deps, secret, { storageId: 'drive', route: 'apac-se' })
+    expect(sample.kind).toBe('proxied')
+    expect(fetchFile).toHaveBeenCalledExactlyOnceWith(
+      { url, headers: {}, relay: 'apac-se' },
+      { method: 'GET', range: 'bytes=0-33554431' },
+    )
+  })
+
+  it('says why there is nothing to time', async () => {
+    const { deps, fetchFile } = harness({ url, headers: {}, hls: { domains: [] } })
+    await expect(openPlaybackSample(deps, secret, { storageId: 'empty', route: 'airtrove' })).rejects.toBeInstanceOf(
+      ResourceNotFoundError,
+    )
+    fetchFile.mockResolvedValueOnce(new Response('#EXTM3U'))
+    await expect(openPlaybackSample(deps, secret, { storageId: 'drive', route: 'airtrove' })).rejects.toBeInstanceOf(
+      ResourceConflictError,
+    )
   })
 })
