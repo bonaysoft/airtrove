@@ -26,6 +26,7 @@ const sampleStorages: StorageSummary[] = [
     directories: {},
     capacityBytes: null,
     forcePathStyle: true,
+    playbackRoute: null,
     isDefault: true,
     isEnabled: true,
     credentialsConfigured: true,
@@ -46,6 +47,7 @@ const sampleStorages: StorageSummary[] = [
     directories: {},
     capacityBytes: null,
     forcePathStyle: true,
+    playbackRoute: null,
     isDefault: false,
     isEnabled: true,
     credentialsConfigured: true,
@@ -66,6 +68,7 @@ const sampleStorages: StorageSummary[] = [
     directories: {},
     capacityBytes: null,
     forcePathStyle: true,
+    playbackRoute: null,
     isDefault: false,
     isEnabled: true,
     credentialsConfigured: true,
@@ -86,6 +89,7 @@ const sampleStorages: StorageSummary[] = [
     directories: {},
     capacityBytes: null,
     forcePathStyle: true,
+    playbackRoute: null,
     isDefault: false,
     isEnabled: true,
     credentialsConfigured: true,
@@ -514,6 +518,48 @@ describe('StoragesPage', () => {
     })
   })
 
+  it('[spec: cloud-drives/playback-line-tested] times each line in turn, marks the fastest and switches only when asked', async () => {
+    const drive = {
+      ...driveStorage('01950000-0000-7000-8000-00000000000a', 'PikPak', 'pikpak'),
+      playbackRoute: 'airtrove' as const,
+    }
+    const patchBodies: Array<{ id: string; body: Record<string, unknown> }> = []
+    const timed: string[] = []
+    server.use(
+      ...storagesApi([sampleStorages[0]!, drive], { patchBodies }),
+      http.get(`/api/storages/${drive.id}/playback-sample`, ({ request }) => {
+        const route = new URL(request.url).searchParams.get('route')!
+        timed.push(route)
+        if (route === 'direct') return HttpResponse.error()
+        if (route === 'oc') return new HttpResponse(null, { status: 502 })
+        return HttpResponse.arrayBuffer(new ArrayBuffer(route === 'apac-se' ? 30_000_000 : 1000))
+      }),
+    )
+    renderApp('/admin/storages')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'More for Primary S3' }))
+    await screen.findByRole('menuitem', { name: 'Edit storage' })
+    expect(screen.queryByRole('menuitem', { name: 'Playback line' })).not.toBeInTheDocument()
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: 'More for PikPak' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Playback line' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Playback line of PikPak' })
+    const line = (name: RegExp) => within(dialog).getByRole('radio', { name })
+    expect(line(/Through Airtrove \(default\).*In use/)).toBeChecked()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Test all lines' }))
+    await waitFor(() => expect(line(/Southeast Asia/)).toHaveAccessibleName(/Fastest/))
+    expect(timed).toEqual(['direct', 'airtrove', 'wnam', 'enam', 'weur', 'eeur', 'apac', 'apac-ne', 'apac-se', 'oc'])
+    expect(line(/Directly/)).toHaveAccessibleName(/Browser cannot time it/)
+    expect(line(/Oceania/)).toHaveAccessibleName(/Could not read/)
+    expect(patchBodies).toEqual([])
+
+    fireEvent.click(line(/Southeast Asia/))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Switch to this line' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(patchBodies).toEqual([{ id: drive.id, body: { playbackRoute: 'apac-se' } }])
+  })
+
   it('re-authorizes a ZPan storage in a popup and saves the new authorization', async () => {
     let patchBody: Record<string, unknown> | null = null
     const target = sampleStorages[1]!
@@ -579,6 +625,7 @@ describe('StoragesPage', () => {
       directories: {},
       capacityBytes: null,
       forcePathStyle: true,
+      playbackRoute: null,
       isDefault: true,
       isEnabled: true,
       credentialsConfigured: true,
@@ -663,6 +710,7 @@ describe('StoragesPage', () => {
       directories: {},
       capacityBytes: null,
       forcePathStyle: true,
+      playbackRoute: null,
       isDefault: true,
       isEnabled: true,
       credentialsConfigured: true,
@@ -763,6 +811,7 @@ describe('StoragesPage', () => {
       directories: {},
       capacityBytes: null,
       forcePathStyle: true,
+      playbackRoute: null,
       isDefault: true,
       isEnabled: true,
       credentialsConfigured: true,
@@ -869,6 +918,7 @@ describe('StoragesPage', () => {
       directories: {},
       capacityBytes: null,
       forcePathStyle: true,
+      playbackRoute: null,
       isDefault: true,
       isEnabled: true,
       credentialsConfigured: true,
@@ -1467,6 +1517,7 @@ describe('StoragesPage', () => {
       directories: {},
       capacityBytes: null,
       forcePathStyle: true,
+      playbackRoute: null,
       isDefault: true,
       isEnabled: true,
       credentialsConfigured: true,
@@ -1522,6 +1573,7 @@ describe('StoragesPage', () => {
         region: 'auto',
         prefix: 'Airtrove',
         forcePathStyle: true,
+        playbackRoute: null,
         isDefault: true,
         credentials: { accessKeyId: 'r2-key', secretAccessKey: 'r2-secret' },
       })

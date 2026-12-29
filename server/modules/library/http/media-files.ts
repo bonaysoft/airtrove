@@ -11,10 +11,11 @@ import {
   respondWithArchivedFile,
 } from '@server/modules/storage'
 import { MEDIA_FILE_MEDIA_TYPES, type MediaFile } from '@shared/types/library'
+import { PLAYBACK_ROUTES } from '@shared/types/storage'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { MediaFileRecord } from '../ports'
-import { openIndexedFile } from '../usecases/library-files'
+import { openIndexedFile, openPlaybackSample } from '../usecases/library-files'
 import { issuePlayAddress } from '../usecases/play-addresses'
 import { removeLibraryFileWithStoredObject } from '../usecases/remove-library-file'
 import { InvalidStremioTicketError, verifyStremioTicket } from '../usecases/stremio-ticket'
@@ -22,6 +23,8 @@ import type { LibraryEnv } from './env'
 import { libraryFileId } from './schemas'
 
 const fileParamsSchema = z.object({ fileId: libraryFileId })
+const sampleParamsSchema = z.object({ storageId: z.string().uuid() })
+const sampleQuerySchema = z.object({ route: z.enum(PLAYBACK_ROUTES) }).strict()
 const deleteQuerySchema = z
   .object({
     storedObject: z.enum(['keep', 'delete']).default('keep'),
@@ -93,6 +96,25 @@ export function registerMediaFileRoutes(routes: Hono<LibraryEnv>) {
     const path = hlsPath(c.req.param('part'))
     return path ? stream(c, path) : problem(c, 404, 'not-found', 'File not found')
   })
+
+  routes.get(
+    '/storages/:storageId/playback-sample',
+    requireAdminMiddleware,
+    zValidator('query', sampleQuerySchema),
+    async (c) => {
+      const params = sampleParamsSchema.safeParse(c.req.param())
+      if (!params.success) return problem(c, 404, 'not-found', 'Storage not found')
+      try {
+        const sample = await openPlaybackSample(c.get('deps'), credentialsSecret(c), {
+          storageId: params.data.storageId,
+          route: c.req.valid('query').route,
+        })
+        return respondWithArchivedFile(c, sample)
+      } catch (error) {
+        return archivedFileError(c, error)
+      }
+    },
+  )
 
   routes.post('/media-files/:fileId/play-addresses', async (c) => {
     const params = fileParamsSchema.safeParse(c.req.param())

@@ -241,6 +241,22 @@ describe('playing a proxied film for a Jellyfin client', () => {
     expect(calls[0]!.headers.get('If-Range')).toBe('"v1"')
   })
 
+  it('[spec: cloud-drives/playback-line-chosen] reads from the region of the play target without telling the drive', async () => {
+    const reads: [string, Headers][] = []
+    const fetchPlayTarget = createJellyfinPlayTargetFetch({
+      storedFileProxy: createStoredFileProxy(vi.fn(), undefined, (region) => async (_url, init) => {
+        reads.push([region, new Headers(init?.headers)])
+        return new Response('film')
+      }),
+    })
+    await fetchPlayTarget('https://drive.example.test/film.mp4', {
+      method: 'GET',
+      headers: new Headers({ Authorization: 'Bearer drive', 'x-airtrove-relay': 'apac' }),
+      signal: signal(),
+    })
+    expect(reads.map(([region, headers]) => [region, [...headers.keys()]])).toEqual([['apac', ['authorization']]])
+  })
+
   it('keeps an open link on a redirect follow with the range and conditional headers', async () => {
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) =>

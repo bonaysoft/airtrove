@@ -1,6 +1,6 @@
 import { readBoundedBody } from '@server/kernel/bounded-body'
 import { ResourceUnavailableError } from '@server/kernel/errors'
-import type { StorageKind } from '@shared/types/storage'
+import type { PlaybackRoute, StorageKind } from '@shared/types/storage'
 import { playlistEntry, rewritePlaylist } from '../domain/hls-playlist'
 import type {
   StorageConfig,
@@ -25,6 +25,32 @@ export const STORED_FILE_ACCESS_TTL_SECONDS = 600
 export type StoredFileOpening = StoredFileAccess | { kind: 'missing' } | { kind: 'unsupported'; storage: StorageKind }
 
 export async function openStoredFile(
+  deps: StorageDeps,
+  credentialsSecret: string,
+  input: { storageId: string; objectKey: string; located: boolean; route?: PlaybackRoute },
+): Promise<StoredFileOpening> {
+  const opening = await openFromDrive(deps, credentialsSecret, input)
+  if (opening.kind !== 'proxy' && opening.kind !== 'hls') return opening
+  const route = input.route ?? (await deps.storagesRepo?.getEnabled(input.storageId))?.options.playbackRoute
+  return alongRoute(opening, route)
+}
+
+// [spec: cloud-drives/playback-line-chosen]
+function alongRoute(
+  opening: Extract<StoredFileAccess, { request: StoredFileRequest }>,
+  route: PlaybackRoute | undefined,
+): StoredFileAccess {
+  if (!route || route === 'airtrove') return opening
+  if (route !== 'direct') return { ...opening, request: { ...opening.request, relay: route } }
+  if (opening.kind === 'hls' || Object.keys(opening.request.headers).length > 0)
+    throw new ArchivedFileError(
+      'link-unsupported',
+      "This drive's links need its sign-in, so they cannot be read directly.",
+    )
+  return { kind: 'redirect', location: opening.request.url }
+}
+
+async function openFromDrive(
   deps: StorageDeps,
   credentialsSecret: string,
   input: { storageId: string; objectKey: string; located: boolean },
@@ -89,7 +115,14 @@ export class ArchivedFileError extends Error {
 export async function openArchivedFile(
   deps: StorageDeps & { storedFileProxy: StoredFileProxy },
   credentialsSecret: string,
-  input: { storageId: string; objectKey: string; range?: string; method: 'GET' | 'HEAD'; hls?: HlsLink },
+  input: {
+    storageId: string
+    objectKey: string
+    range?: string
+    method: 'GET' | 'HEAD'
+    hls?: HlsLink
+    route?: PlaybackRoute
+  },
 ): Promise<ArchivedFileStream> {
   const access = await openArchivedAccess(deps, credentialsSecret, input)
   if (access.kind === 'redirect') return { kind: 'redirect', location: access.location }
@@ -120,12 +153,13 @@ export async function openArchivedFilePart(
 async function openArchivedAccess(
   deps: StorageDeps,
   credentialsSecret: string,
-  input: { storageId: string; objectKey: string },
+  input: { storageId: string; objectKey: string; route?: PlaybackRoute },
 ): Promise<StoredFileAccess> {
   const access = await openStoredFile(deps, credentialsSecret, {
     storageId: input.storageId,
     objectKey: input.objectKey,
     located: false,
+    route: input.route,
   })
   if (access.kind === 'missing') {
     throw new ArchivedFileError('file-not-found', 'The archived file is no longer in its storage.')
@@ -145,7 +179,7 @@ async function streamHls(
   const upstream = (url: string): StoredFileRequest => {
     const host = new URL(url).hostname
     const trusted = domains.some((domain) => host === domain || host.endsWith(`.${domain}`))
-    return { url, headers: trusted ? request.headers : {}, getOnly: true }
+    return { url, headers: trusted ? request.headers : {}, getOnly: true, relay: request.relay }
   }
   let url = request.url
   for (let depth = 0; ; depth++) {

@@ -27,6 +27,7 @@ import {
 } from '@/features/admin/admin-ui'
 import { CookieCloudSheet, CookieCloudTrigger } from '@/features/admin/cookie-cloud-sheet'
 import { EditStorageSheet } from '@/features/admin/edit-storage-sheet'
+import { PlaybackLineDialog } from '@/features/admin/playback-line-dialog'
 import { StorageRoutingTab } from '@/features/admin/storage-routing-tab'
 import { useProGate } from '@/features/license/pro-gate'
 import { StorageScanProgress } from '@/features/storage-scans'
@@ -62,6 +63,7 @@ export function StoragesPage() {
   const [cookieCloudOpen, setCookieCloudOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [editStorage, setEditStorage] = useState<StorageSummary | null>(null)
+  const [lineStorage, setLineStorage] = useState<StorageSummary | null>(null)
   const [checkingId, setCheckingId] = useState<string | null>(null)
   const [searchParams] = useSearchParams()
   const matching = searchParams.get('match') === '1'
@@ -203,6 +205,16 @@ export function StoragesPage() {
           onHealthChecked={applyHealth}
         />
 
+        {lineStorage ? (
+          <PlaybackLineDialog
+            storage={lineStorage}
+            onOpenChange={(open) => {
+              if (!open) setLineStorage(null)
+            }}
+            onUpdated={handleUpdated}
+          />
+        ) : null}
+
         <CookieCloudSheet open={cookieCloudOpen} summary={cookieCloud.data} onOpenChange={setCookieCloudOpen} />
 
         {tab === 'routing' ? (
@@ -250,6 +262,7 @@ export function StoragesPage() {
                     startFailed={startScan.isError && startScan.variables.storageId === item.id}
                     onCheck={() => void handleHealthCheck(item.id)}
                     onEdit={() => openEdit(item)}
+                    onChooseLine={() => setLineStorage(item)}
                     onScan={(mode) => startScan.mutate({ storageId: item.id, mode })}
                   />
                 ))}
@@ -272,6 +285,7 @@ function StorageCard({
   startFailed,
   onCheck,
   onEdit,
+  onChooseLine,
   onScan,
 }: {
   item: StorageSummary
@@ -283,6 +297,7 @@ function StorageCard({
   startFailed: boolean
   onCheck: () => void
   onEdit: () => void
+  onChooseLine: () => void
   onScan: (mode?: StorageScan['mode']) => void
 }) {
   const { t, i18n } = useTranslation()
@@ -326,6 +341,12 @@ function StorageCard({
                   <AdminGlyph name="refresh" />
                   {t('checkConnection')}
                 </DropdownMenuItem>
+                {item.playbackRoute ? (
+                  <DropdownMenuItem disabled={!item.isEnabled} onClick={onChooseLine}>
+                    <AdminGlyph name="play" />
+                    {t('playbackLine')}
+                  </DropdownMenuItem>
+                ) : null}
                 <DropdownMenuItem onClick={onEdit}>
                   <AdminGlyph name="edit" />
                   {t('editStorage')}

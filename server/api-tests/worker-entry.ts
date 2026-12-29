@@ -1,8 +1,8 @@
 import type { RawEnv } from '@server/env'
-import worker, { DownloaderHub, LiveHub } from '@server/worker'
+import worker, { DownloaderHub, DriveRelay, LiveHub } from '@server/worker'
 import { claimQueuedMessage, tagQueuedMessage, trackQueueDelivery } from './background-guard-state'
 
-export { DownloaderHub, LiveHub }
+export { DownloaderHub, DriveRelay, LiveHub }
 
 interface QueueProducer {
   send(message: unknown, options?: { delaySeconds?: number }): Promise<unknown>

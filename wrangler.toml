@@ -48,6 +48,11 @@ class_name = "DownloaderHub"
 name = "LIVE_HUB"
 class_name = "LiveHub"
 
+# Reads a drive's files from the Cloudflare region its playback line names (ADR 0060).
+[[durable_objects.bindings]]
+name = "DRIVE_RELAY"
+class_name = "DriveRelay"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["DownloaderHub"]
@@ -55,6 +60,10 @@ new_sqlite_classes = ["DownloaderHub"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["LiveHub"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["DriveRelay"]
 
 # Pieces of torrents being streamed while they download; deleted as soon as a
 # download is archived, canceled or fails. A 1-day lifecycle rule on the bucket

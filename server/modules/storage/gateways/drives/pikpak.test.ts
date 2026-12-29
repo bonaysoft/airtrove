@@ -305,12 +305,6 @@ describe('PikPak', () => {
     const { context: httpCtx } = requests(credential, { web_content_link: `http://${cdn}/plain` })
     const upgraded = await pikpakDrive(httpCtx).download({ id: 'file-1', name: 'x', folder: false, sizeBytes: 1 })
     expect(upgraded.url).toBe(`https://${cdn}/plain`)
-    const { context: quotaCtx } = requests(credential, { quota: { limit: '6442450944', usage: '12893054' } })
-    expect(await pikpakDrive(quotaCtx).quota?.()).toEqual({
-      totalBytes: 6442450944,
-      usedBytes: 12893054,
-      account: { tier: 'free' },
-    })
 
     const links = [
       'bad',
@@ -328,6 +322,27 @@ describe('PikPak', () => {
     for (let i = 0; i <= links.length; i++) await refused(client.download(entry), 'invalid')
     expect(calls.every((call) => call.url.origin === api)).toBe(true)
     expect(calls).toHaveLength(links.length + 1)
+  })
+
+  it.each([
+    { membership: { type: 'platinum', status: 'ok', expire: '2999-01-29T07:05:41+08:00' }, tier: 'vip' },
+    { membership: { type: 'platinum', status: 'ok', expire: '2020-01-29T07:05:41+08:00' }, tier: 'free' },
+    { membership: { type: 'novip', status: 'ok', expire: '' }, tier: 'free' },
+  ])('[spec: cloud-drives/providers] reads a $membership.type account until $membership.expire as $tier', async ({
+    membership,
+    tier,
+  }) => {
+    const { context, calls } = requests(
+      credential,
+      { quota: { limit: '10995116277760', usage: '1763690589' }, expires_at: '' },
+      { data: membership },
+    )
+    expect(await pikpakDrive(context).quota?.()).toEqual({
+      totalBytes: 10995116277760,
+      usedBytes: 1763690589,
+      account: { tier },
+    })
+    expect(calls.map((call) => call.url.pathname)).toEqual(['/drive/v1/about', '/drive/v1/privilege/vip'])
   })
 
   const hash = '6b4f89a54e2d27ecd7e8da05b4ab8fd9d1d8b119'

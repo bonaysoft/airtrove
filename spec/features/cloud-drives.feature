@@ -18,6 +18,7 @@ Feature: Cloud drives
     And a refused sign-in or inaccessible share never appears to be an empty directory or a successful save
     And a share that lapses after a number of days stays readable until it lapses, however the service counts its remaining time
     And a provider failure names its safe detail instead of only saying that the upstream is unavailable
+    And a PikPak account counts as a member only while its Premium is running
 
   @cloud-drives/uploads @unit
   Scenario: Every connected drive accepts uploads from a download node
@@ -163,6 +164,28 @@ Feature: Cloud drives
     Then Airtrove tries the drive's other servers within a few seconds, and streams from the first that answers
     And a slow answer that arrives in the meantime is still used
     And when none answers, the request fails within 15 seconds instead of hanging
+
+  @cloud-drives/playback-line-chosen @unit
+  Scenario: An administrator chooses the line a drive's files are played along
+    Given a drive whose files play through Airtrove, from where the viewer is
+    When the administrator chooses another playback line for it
+    Then the next play reads the file along that line, either directly from the drive or through Airtrove from the chosen region
+    And playing directly is refused for a drive whose links need its sign-in
+
+  @cloud-drives/playback-line-tested @web
+  Scenario: An administrator compares a drive's playback lines and switches to one
+    Given a drive with a film in the library
+    When the administrator opens its playback lines and starts the speed test
+    Then each line is timed in turn from the administrator's own browser, and the fastest is marked
+    And a line that fails or that the browser may not time says so, and the others are still timed
+    And the drive changes to another line only when the administrator switches to it
+
+  @cloud-drives/playback-line-sample @api
+  Scenario: Timing a playback line reads a real file without changing the drive
+    Given a drive with a film in the library
+    When the administrator times one of its lines
+    Then part of the drive's largest film arrives along that line, and the drive keeps the line it plays along
+    And a member cannot time a line
 
   @cloud-drives/hls-parts-need-access @api
   Scenario: The parts of an HLS stream go only to someone who may play the film

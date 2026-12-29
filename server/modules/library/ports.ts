@@ -214,6 +214,7 @@ export interface IndexedTitle {
 export interface MediaFilesRepo {
   list(query: MediaFileQuery & { page: number; pageSize: number }): Promise<{ items: MediaFileRecord[]; total: number }>
   get(id: string): Promise<MediaFileRecord | null>
+  largestIn(storageId: string): Promise<{ objectKey: string } | null>
   listByTitles(
     mediaType: MediaFileMediaType,
     tmdbIds: readonly number[],

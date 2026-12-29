@@ -13,6 +13,7 @@ import {
   FOLDER_STORAGE_KINDS,
   isCookieCloudPrimaryDrive,
   isDeviceDrive,
+  PLAYBACK_ROUTES,
   STORAGE_KINDS,
   type StorageChoice,
   type StorageSummary,
@@ -400,6 +401,7 @@ const patchStorageSchema = z
     forcePathStyle: z.boolean().optional(),
     isDefault: z.boolean().optional(),
     isEnabled: z.boolean().optional(),
+    playbackRoute: z.enum(PLAYBACK_ROUTES).optional(),
     credentials: credentialsSchema.partial().nullable().optional(),
   })
   .strict()

@@ -3,8 +3,14 @@ import { createSecretSealer } from '@server/modules/platform/usecases/secret-sea
 import { describe, expect, it, vi } from 'vitest'
 import { createStoredFileAccessCache } from '../gateways/stored-file-access-cache'
 import { createStoredFileProxy } from '../gateways/stored-file-proxy'
-import type { StorageDeps, StoredFileProxy, StoredFileRequest } from '../ports'
-import { type HlsLink, openArchivedFile, openArchivedFilePart, STORED_FILE_ACCESS_TTL_SECONDS } from './stored-files'
+import type { StorageDeps, StorageOptions, StoredFileProxy, StoredFileRequest } from '../ports'
+import {
+  type HlsLink,
+  openArchivedFile,
+  openArchivedFilePart,
+  openStoredFile,
+  STORED_FILE_ACCESS_TTL_SECONDS,
+} from './stored-files'
 
 const secret = '0123456789abcdef0123456789abcdef'
 const cookie = '__pus=account-secret'
@@ -50,7 +56,7 @@ async function harness(offer: (resolution: number) => StoredFileRequest) {
     region: 'auto',
     prefix: null,
     credentialsEncrypted: await encryptConnectorPayload(secret, { driveSession: cookie }),
-    options: {},
+    options: {} as StorageOptions,
   }
   const deps = {
     storagesRepo: { getEnabled: async () => storage },
@@ -77,6 +83,7 @@ async function harness(offer: (resolution: number) => StoredFileRequest) {
   return {
     calls,
     deps,
+    storage,
     input,
     resolutions: () => resolutions,
     later: (seconds: number) => {
@@ -222,5 +229,52 @@ describe('[spec: cloud-drives/quark-hls-playback] playing a file its drive strea
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('[spec: cloud-drives/playback-line-chosen] playing along the line of the storage', () => {
+  const url = 'https://dl.example.test/film.mkv?sign=v1'
+  const opened = { storageId: 'quark-1', objectKey: 'film.mkv', located: true }
+
+  it('uses a newly chosen line on the next play, though the link is still cached', async () => {
+    const { deps, storage, resolutions } = await harness(() => ({ url, headers: {} }))
+    expect(await openStoredFile(deps, secret, opened)).toEqual({ kind: 'proxy', request: { url, headers: {} } })
+    storage.options.playbackRoute = 'apac-se'
+    expect(await openStoredFile(deps, secret, opened)).toEqual({
+      kind: 'proxy',
+      request: { url, headers: {}, relay: 'apac-se' },
+    })
+    storage.options.playbackRoute = 'direct'
+    expect(await openStoredFile(deps, secret, opened)).toEqual({ kind: 'redirect', location: url })
+    expect(await openStoredFile(deps, secret, { ...opened, route: 'airtrove' })).toEqual({
+      kind: 'proxy',
+      request: { url, headers: {} },
+    })
+    expect(resolutions()).toBe(1)
+  })
+
+  it.each([
+    ['a link that needs the sign-in', { url, headers: { Cookie: cookie } }],
+    ['an HLS stream', { url, headers: {}, hls: { domains: [] } }],
+  ])('never hands a player %s', async (_name, offer) => {
+    const { deps } = await harness(() => offer)
+    await expect(openStoredFile(deps, secret, { ...opened, route: 'direct' })).rejects.toMatchObject({
+      reason: 'link-unsupported',
+    })
+  })
+
+  it('reads every part of an HLS stream from the chosen region', async () => {
+    const { deps, storage, input } = await harness(hlsOffer)
+    storage.options.playbackRoute = 'apac'
+    const relays: unknown[] = []
+    const proxy = deps.storedFileProxy
+    deps.storedFileProxy = {
+      fetch: (request, init) => {
+        relays.push(request.relay)
+        return proxy.fetch({ ...request, relay: undefined }, init)
+      },
+    }
+    await openArchivedFilePart(deps, secret, { ...input, path: [1, 2] })
+    expect(relays).toEqual(['apac', 'apac', 'apac'])
   })
 })

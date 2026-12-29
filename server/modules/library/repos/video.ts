@@ -149,6 +149,16 @@ export function createMediaFilesRepo(db: Db): MediaFilesRepo {
       return row ? toRecord(row) : null
     },
 
+    async largestIn(storageId) {
+      const [row] = await db
+        .select({ objectKey: jfMediaFiles.remotePath })
+        .from(jfMediaFiles)
+        .where(and(eq(jfMediaFiles.storageId, storageId), isNull(jfMediaFiles.deletedAt)))
+        .orderBy(desc(jfMediaFiles.size))
+        .limit(1)
+      return row ?? null
+    },
+
     async listByTitles(mediaType, tmdbIds, seasonNumber) {
       const out: MediaFileRecord[] = []
       for (const chunk of chunks(await titleItems(db, mediaType, tmdbIds))) {

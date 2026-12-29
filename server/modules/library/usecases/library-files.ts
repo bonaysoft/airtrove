@@ -12,6 +12,7 @@ import {
   resolveStorageConfig,
   type StoredFileAccess,
 } from '@server/modules/storage'
+import type { PlaybackRoute } from '@shared/types/storage'
 import type { LibraryFileRecord } from '../ports'
 import type { LibraryDeps } from './deps'
 import { fileStoredObject } from './files'
@@ -75,6 +76,28 @@ export async function openIndexedFile(
   return input.path && input.hls
     ? openArchivedFilePart(deps, credentialsSecret, { ...opening, path: input.path, hls: input.hls })
     : openArchivedFile(deps, credentialsSecret, opening)
+}
+
+const PLAYBACK_SAMPLE_RANGE = `bytes=0-${32 * 1024 * 1024 - 1}`
+
+// [spec: cloud-drives/playback-line-sample]
+export async function openPlaybackSample(
+  deps: LibraryDeps,
+  credentialsSecret: string,
+  input: { storageId: string; route: PlaybackRoute },
+): Promise<ArchivedFileStream> {
+  const file = await deps.mediaFilesRepo.largestIn(input.storageId)
+  if (!file) throw new ResourceNotFoundError('The library holds no file on this storage to test with.')
+  const sample = await openArchivedFile(deps, credentialsSecret, {
+    ...input,
+    objectKey: file.objectKey,
+    method: 'GET',
+    range: PLAYBACK_SAMPLE_RANGE,
+    hls: () => '',
+  })
+  if (sample.kind === 'playlist')
+    throw new ResourceConflictError('This drive plays the file in many small parts, whose speed cannot be tested.')
+  return sample
 }
 
 export async function storedFilePlayback(

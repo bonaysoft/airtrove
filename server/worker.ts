@@ -1,6 +1,7 @@
 import { app } from '@server/app'
 import { createDeps, resolveRuntimeEnv } from '@server/composition'
 import { DownloaderHub } from '@server/durable-objects/downloader-hub'
+import { DriveRelay } from '@server/durable-objects/drive-relay'
 import { LiveHub } from '@server/durable-objects/live-hub'
 import type { Env, RawEnv } from '@server/env'
 import { jobHandlers } from '@server/job-handlers'
@@ -14,7 +15,7 @@ import { fulfilRequest, type RequestFulfilmentMessage } from '@server/modules/re
 import { continueTrace } from '@server/observability/trace'
 import { isJellyfinPath, jellyfinApp, jellyfinWebResponse } from './jellyfin'
 
-export { DownloaderHub, LiveHub }
+export { DownloaderHub, DriveRelay, LiveHub }
 
 type QueueMessage = JobMessage | DownloadReconciliationMessage | RequestFulfilmentMessage | NotificationDeliveryMessage
 

@@ -24122,6 +24122,154 @@
         }
       }
     },
+    "/storages/{storageId}/playback-sample": {
+      "get": {
+        "operationId": "getStoragePlaybackSample",
+        "summary": "Read part of a stored file along a playback line",
+        "description": "Reads the first 32 MiB of the largest library file on the storage along the given line, so a browser can time it. The storage's own line stays as it is.",
+        "tags": [
+          "configuration"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "x-local-role": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "storageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "route",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "direct",
+                "airtrove",
+                "wnam",
+                "enam",
+                "weur",
+                "eeur",
+                "apac",
+                "apac-ne",
+                "apac-se",
+                "oc"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "video/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The start of the file",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "video/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "The file is read directly from its drive",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/zpan-authorization": {
       "get": {
         "operationId": "getZpanAuthorization",
@@ -45012,6 +45160,26 @@
           "cookieCloud": {
             "type": "boolean"
           },
+          "playbackRoute": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "direct",
+              "airtrove",
+              "wnam",
+              "enam",
+              "weur",
+              "eeur",
+              "apac",
+              "apac-ne",
+              "apac-se",
+              "oc",
+              null
+            ],
+            "description": "How its files reach a player: `direct` from the drive, `airtrove` through the Worker nearest the viewer, or through Airtrove from the named Cloudflare region. Null for a storage whose files are always read directly."
+          },
           "healthStatus": {
             "type": "string",
             "enum": [
@@ -50012,6 +50180,21 @@
           },
           "isEnabled": {
             "type": "boolean"
+          },
+          "playbackRoute": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "airtrove",
+              "wnam",
+              "enam",
+              "weur",
+              "eeur",
+              "apac",
+              "apac-ne",
+              "apac-se",
+              "oc"
+            ]
           },
           "credentials": {
             "type": [

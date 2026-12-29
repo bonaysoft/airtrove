@@ -1,9 +1,11 @@
 import type { createDb } from '@server/db/client'
 import type { SecretSealer } from '@server/modules/platform'
+import { relayFrom } from './gateways/drive-relay'
 import { cookieCloudClient } from './gateways/drives/cookie-cloud'
+import { requestOverSocket } from './gateways/socket-request'
 import { storageGateways } from './gateways/storages'
 import { createStoredFileAccessCache } from './gateways/stored-file-access-cache'
-import { storedFileProxy } from './gateways/stored-file-proxy'
+import { createStoredFileProxy } from './gateways/stored-file-proxy'
 import type { Storage } from './ports'
 import { createStoragesRepo } from './repos/storages'
 
@@ -16,11 +18,15 @@ export { storageGateways } from './gateways/storages'
 export { createStoredFileAccessCache } from './gateways/stored-file-access-cache'
 export { createStoragesRepo } from './repos/storages'
 
-export function createStorage(db: ReturnType<typeof createDb>, sealer: SecretSealer): Storage {
+export function createStorage(
+  db: ReturnType<typeof createDb>,
+  sealer: SecretSealer,
+  driveRelay: DurableObjectNamespace,
+): Storage {
   return {
     storagesRepo: createStoragesRepo(db),
     storageGateways,
-    storedFileProxy,
+    storedFileProxy: createStoredFileProxy(undefined, requestOverSocket, relayFrom(driveRelay)),
     storedFileAccessCache: createStoredFileAccessCache({
       cache: typeof caches === 'undefined' ? undefined : (caches as unknown as { default: Cache }).default,
       sealer,

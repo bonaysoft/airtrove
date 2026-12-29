@@ -1,3 +1,4 @@
+import type { RelayRegion } from '@shared/types/storage'
 import type { StoredFileProxy, StoredFileRequest } from '../ports'
 import { requestOverSocket, type SocketDial } from './socket-request'
 
@@ -200,9 +201,15 @@ function raceDrive(
   })
 }
 
+function requireRelay(relayFrom: ((region: RelayRegion) => typeof fetch) | undefined) {
+  if (!relayFrom) throw new Error('The drive relay is not configured.')
+  return relayFrom
+}
+
 export function createStoredFileProxy(
   fetchImpl: typeof fetch = (input, init) => globalThis.fetch(input, init),
   dial?: StoredFileDial,
+  relayFrom?: (region: RelayRegion) => typeof fetch,
 ): StoredFileProxy {
   const finalize = async (
     input: { method: 'GET' | 'HEAD' },
@@ -232,8 +239,9 @@ export function createStoredFileProxy(
       if (input.range) headers.set('Range', input.range)
       for (const [name, value] of Object.entries(input.conditions ?? {})) headers.set(name, value)
       const method = request.getOnly ? 'GET' : input.method
-      if (!dial || !isDriveCdn(request.url)) {
-        const upstream = await fetchImpl(request.url, {
+      if (request.relay || !dial || !isDriveCdn(request.url)) {
+        const read = request.relay ? requireRelay(relayFrom)(request.relay) : fetchImpl
+        const upstream = await read(request.url, {
           method,
           headers,
           redirect,

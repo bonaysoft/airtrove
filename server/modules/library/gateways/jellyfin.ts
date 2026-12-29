@@ -6,6 +6,8 @@ import {
   signInWithAppPassword,
   signOutAppPasswordSession,
 } from '@server/modules/identity'
+import type { StoredFileAccess } from '@server/modules/storage'
+import { RELAY_REGIONS, type RelayRegion } from '@shared/types/storage'
 import type {
   AuthAdapter,
   JellyfinClientInfo,
@@ -62,6 +64,20 @@ export function createJellyfinAuth(deps: JellyfinGatewayDeps): AuthAdapter {
   }
 }
 
+const RELAY_HEADER = 'x-airtrove-relay'
+
+function readTargetOf(access: StoredFileAccess): PlayTarget {
+  return access.kind === 'redirect'
+    ? { mode: 'redirect', url: access.location }
+    : { mode: 'proxy', url: access.request.url, headers: access.request.headers }
+}
+
+function playTargetOf(access: StoredFileAccess): PlayTarget {
+  const target = readTargetOf(access)
+  if (access.kind === 'redirect' || target.mode === 'redirect' || !access.request.relay) return target
+  return { ...target, headers: { ...target.headers, [RELAY_HEADER]: access.request.relay } }
+}
+
 export function createJellyfinPlayTargetFetch(
   deps: Pick<LibraryDeps, 'storedFileProxy'>,
 ): NonNullable<JellyfinDeps['fetchPlayTarget']> {
@@ -69,15 +85,17 @@ export function createJellyfinPlayTargetFetch(
     let range: string | null = null
     const conditions: Record<string, string> = {}
     const requestHeaders: Record<string, string> = {}
+    let relay: RelayRegion | undefined
     headers.forEach((value, name) => {
       const lower = name.toLowerCase()
       if (lower === 'range') range = value
       else if (lower === 'if-range' || lower === 'if-none-match' || lower === 'if-modified-since') {
         conditions[lower] = value
-      } else requestHeaders[name] = value
+      } else if (lower === RELAY_HEADER) relay = RELAY_REGIONS.find((region) => region === value)
+      else requestHeaders[name] = value
     })
     return deps.storedFileProxy.fetch(
-      { url, headers: requestHeaders },
+      { url, headers: requestHeaders, ...(relay ? { relay } : {}) },
       { method, range: range ?? undefined, conditions, signal },
     )
   }
@@ -104,18 +122,13 @@ export function createJellyfinStorageRegistry(
   return {
     get(storageId) {
       if (storageId === FETCHED_SUBTITLE_STORAGE_ID) return fetchedSubtitleStorage(deps)
-      const playTarget = async (key: string): Promise<PlayTarget> => {
-        const access = await storedFilePlayback(deps, credentialsSecret(), storageId, key)
-        return access.kind === 'redirect'
-          ? { mode: 'redirect', url: access.location }
-          : { mode: 'proxy', url: access.request.url, headers: access.request.headers }
-      }
+      const open = (key: string) => storedFilePlayback(deps, credentialsSecret(), storageId, key)
       const rangeTargets = new Map<string, Promise<PlayTarget>>()
       return {
         storageId,
-        getPlayTarget: playTarget,
+        getPlayTarget: async (key) => playTargetOf(await open(key)),
         async readSmallFile(key) {
-          const target = await playTarget(key)
+          const target = readTargetOf(await open(key))
           const response = await fetch(target.url, target.mode === 'proxy' ? { headers: target.headers } : undefined)
           if (!response.ok)
             throw new Error(`Reading ${key} from storage ${storageId} failed with HTTP ${response.status}.`)
@@ -124,7 +137,7 @@ export function createJellyfinStorageRegistry(
         async readRange(key, offset, length) {
           let target = rangeTargets.get(key)
           if (!target) {
-            target = playTarget(key)
+            target = open(key).then(readTargetOf)
             rangeTargets.set(key, target)
           }
           return readStoredRange(await target, offset, length)

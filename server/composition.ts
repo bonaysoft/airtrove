@@ -296,7 +296,7 @@ export function createDeps(env: Env, trace?: TraceContext, defer?: AppDeps['defe
     ...shelf,
     subtitleProviders: createSubtitleProviders(),
     subtitleTranslator: openAiCompatibleTranslator,
-    ...createStorage(db, secretSealer),
+    ...createStorage(db, secretSealer, env.DRIVE_RELAY),
     zpanOAuth: createZpanOAuth(),
     googleDriveOAuth: createGoogleDriveOAuth(),
     oneDriveOAuth: createOneDriveOAuth(),

@@ -141,7 +141,11 @@ export default defineConfig({
         plugins: [
           cloudflareTest(async () => ({
             main: path.join(__dirname, 'server/api-tests/worker-entry.ts'),
-            additionalExports: { DownloaderHub: 'DurableObject', LiveHub: 'DurableObject' },
+            additionalExports: {
+              DownloaderHub: 'DurableObject',
+              DriveRelay: 'DurableObject',
+              LiveHub: 'DurableObject',
+            },
             wrangler: {
               configPath: path.join(__dirname, 'wrangler.toml'),
             },

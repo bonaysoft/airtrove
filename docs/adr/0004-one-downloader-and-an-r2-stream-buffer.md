@@ -1,6 +1,6 @@
 # ADR 0004: One Airtrove downloader, and streaming from an R2 buffer
 
-- Status: accepted; decision 3 amended by [ADR 0044](0044-the-stream-buffer-is-optional.md)
+- Status: accepted; decision 3 amended by [ADR 0044](0044-the-stream-buffer-is-optional.md), decision 4 by [ADR 0060](0060-an-administrator-chooses-each-drives-playback-line.md)
 - Date: 2026-12-01
 
 ## Context

@@ -63,6 +63,8 @@ Connecting Aliyun Drive by code or Baidu Netdisk by OpenList passes the sign-in,
 
 Airtrove stores every credential encrypted. When a sign-in expires, reconnect the drive by editing it in Admin › Storages. Before you move a large library, upload and play one small file.
 
+If a drive plays slowly, open its menu in Admin › Storages and choose **Playback line**. **Test all lines** times each way its files can reach the device you are on, and **Switch to this line** changes to the one you select. When every line is equally slow, the drive is probably limiting the account.
+
 ### CookieCloud
 
 [CookieCloud](https://github.com/easychen/CookieCloud) is a browser extension and a small server that carry your browser's sign-in to a drive over to Airtrove. The drives marked above connect through it. For Aliyun Drive, 115 and Baidu Netdisk it is optional, and lets Airtrove save files shared on the same drive straight into yours.

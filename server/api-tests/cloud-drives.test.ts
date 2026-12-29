@@ -1073,6 +1073,47 @@ it('[spec: cloud-drives/hls-parts-need-access] streams a film Quark offers only 
   expect(await (await apiFetch(`/api/play-addresses/${ticket}/hls/0`)).text()).toBe('segment')
 })
 
+it('[spec: cloud-drives/playback-line-sample] times a line with the largest film and leaves the line of the drive alone', async () => {
+  const { cookie } = await createAuthedUser('line-admin', 'admin')
+  const created = await post(cookie, 'storages', {
+    kind: 'pikpak',
+    name: 'PikPak',
+    credentials: { personalAccessToken: secret },
+  })
+  const storage = (await created.json()) as { id: string }
+  const sample = (route: string, as = cookie) =>
+    apiFetch(`/api/storages/${storage.id}/playback-sample?route=${route}`, { cookie: as, redirect: 'manual' })
+  expect((await sample('airtrove')).status).toBe(404)
+  for (const [tmdbId, name, sizeBytes] of [
+    [550, 'Small.mkv', 10],
+    [872585, 'Large.mkv', 4_700_000_000],
+  ] as const)
+    await fileVideo({ storageId: storage.id, tmdbId, mediaType: 'movie', fileName: name, objectKey: name, sizeBytes })
+  const link = 'https://dl.mypikpak.com/large?sign=one'
+  const reads: Request[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init)
+    const url = new URL(request.url)
+    if (url.pathname === '/drive/v1/files')
+      return Response.json({ files: [{ id: 'large', name: 'Large.mkv', kind: 'drive#file', size: '4700000000' }] })
+    if (url.pathname === '/drive/v1/files/large') return Response.json({ id: 'large', web_content_link: link })
+    reads.push(request)
+    return new Response('film', { status: 206, headers: { 'Content-Range': 'bytes 0-3/4700000000' } })
+  })
+
+  const through = await sample('airtrove')
+  expect(through.status, await through.clone().text()).toBe(206)
+  expect(await through.text()).toBe('film')
+  expect(reads.map((read) => [read.url, read.headers.get('Range')])).toEqual([[link, 'bytes=0-33554431']])
+  const direct = await sample('direct')
+  expect(direct.status).toBe(302)
+  expect(direct.headers.get('Location')).toBe(link)
+  const kept = (await (await apiFetch(`/api/storages/${storage.id}`, { cookie })).json()) as { playbackRoute: string }
+  expect(kept.playbackRoute).toBe('airtrove')
+  const member = await createAuthedUser('line-member', 'user')
+  expect((await sample('airtrove', member.cookie)).status).toBe(403)
+})
+
 it('[spec: cloud-drives/uc-playback-refused] refuses to stream what a free UC account hands out in place of the film', async () => {
   const storageId = crypto.randomUUID()
   const sealed = await encryptConnectorPayload(env.connectorCredentialsSecret, {

@@ -8,6 +8,8 @@ import type { HealthStatus } from '@shared/types/common'
 import type {
   DeviceDriveKind,
   DownloadUploadPartGrant,
+  PlaybackRoute,
+  RelayRegion,
   StorageCredentialsInput,
   StorageDirectories,
   StorageKind,
@@ -19,6 +21,7 @@ export interface StorageOptions {
   directories?: StorageDirectories
   folderPath?: string
   cookieCloud?: boolean
+  playbackRoute?: PlaybackRoute
 }
 
 export interface StorageConfig {
@@ -474,6 +477,7 @@ export interface StoredFileRequest {
   headers: Record<string, string>
   getOnly?: boolean
   hls?: { domains: string[] }
+  relay?: RelayRegion
 }
 
 export type StoredFileAccess =

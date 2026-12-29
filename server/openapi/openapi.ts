@@ -78,6 +78,7 @@ import {
   COOKIE_CLOUD_DRIVE_KINDS,
   DEVICE_DRIVES,
   FOLDER_STORAGE_KINDS,
+  PLAYBACK_ROUTES,
   STORAGE_DIRECTORY_KEYS,
   STORAGE_KINDS,
 } from '@shared/types/storage'
@@ -451,6 +452,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/storages': storageCollectionPath(),
       '/storages/{storageId}': storageItemPath(),
       '/storages/{storageId}/health': storageHealthPath(),
+      '/storages/{storageId}/playback-sample': storagePlaybackSamplePath(),
       '/zpan-authorization': zpanAuthorizePath(),
       '/storages/zpan/callback': zpanCallbackPath(),
       '/google-drive-authorizations': googleDriveAuthorizationCollectionPath(),
@@ -5590,6 +5592,12 @@ function schemas() {
         isEnabled: { type: 'boolean' },
         credentialsConfigured: { type: 'boolean' },
         cookieCloud: { type: 'boolean' },
+        playbackRoute: {
+          type: ['string', 'null'],
+          enum: [...PLAYBACK_ROUTES, null],
+          description:
+            'How its files reach a player: `direct` from the drive, `airtrove` through the Worker nearest the viewer, or through Airtrove from the named Cloudflare region. Null for a storage whose files are always read directly.',
+        },
         healthStatus: { type: 'string', enum: ['unknown', 'online', 'offline'] },
         healthMessage: nullableString,
         healthCheckedAt: { type: ['integer', 'null'] },
@@ -7110,6 +7118,7 @@ function schemas() {
         forcePathStyle: { type: 'boolean' },
         isDefault: { type: 'boolean' },
         isEnabled: { type: 'boolean' },
+        playbackRoute: { type: 'string', enum: PLAYBACK_ROUTES },
         credentials: {
           type: ['object', 'null'],
           additionalProperties: false,
@@ -9023,6 +9032,39 @@ function storageItemPath() {
       responses: {
         '204': { description: 'Storage deleted', headers: headers() },
         '412': { $ref: '#/components/responses/PreconditionFailed' },
+        ...errors,
+      },
+    },
+  }
+}
+
+function storagePlaybackSamplePath() {
+  const media = { schema: { type: 'string', format: 'binary' } }
+  return {
+    get: {
+      operationId: 'getStoragePlaybackSample',
+      summary: 'Read part of a stored file along a playback line',
+      description:
+        "Reads the first 32 MiB of the largest library file on the storage along the given line, so a browser can time it. The storage's own line stays as it is.",
+      tags: ['configuration'],
+      security: sessionSecurity,
+      'x-local-role': 'admin',
+      parameters: [
+        ...parameters,
+        pathParameter('storageId', { type: 'string', format: 'uuid' }),
+        { name: 'route', in: 'query', required: true, schema: { type: 'string', enum: PLAYBACK_ROUTES } },
+      ],
+      responses: {
+        '200': { description: 'The whole file', headers: headers(), content: { 'video/*': media } },
+        '206': {
+          description: 'The start of the file',
+          headers: { ...headers(), 'Content-Range': { schema: { type: 'string' } } },
+          content: { 'video/*': media },
+        },
+        '302': {
+          description: 'The file is read directly from its drive',
+          headers: { ...headers(), Location: { schema: { type: 'string', format: 'uri' } } },
+        },
         ...errors,
       },
     },

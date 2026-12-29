@@ -164,8 +164,8 @@ const aboutQuota = z.object({
       usage: z.coerce.number().nonnegative(),
     })
     .optional(),
-  expires_at: z.string().optional(),
 })
+const membership = z.object({ data: z.object({ type: z.string(), expire: z.string().optional() }) })
 
 const task = z.object({ id: id.optional(), phase: z.string() })
 const restore = z.object({ restore_status: z.string(), restore_task_id: z.string().optional() })
@@ -177,8 +177,8 @@ export const pikpakDrive: DriveFactory = (context) => {
     async quota() {
       const info = await api('about', aboutQuota)
       if (!info.quota || info.quota.limit <= 0) return null
-      const expiresAt = info.expires_at ? Date.parse(info.expires_at) : Number.NaN
-      const tier = Number.isFinite(expiresAt) && expiresAt > Date.now() ? 'vip' : 'free'
+      const { data } = await api('privilege/vip', membership)
+      const tier = data.type !== 'novip' && Date.parse(data.expire ?? '') > Date.now() ? 'vip' : 'free'
       return { totalBytes: info.quota.limit, usedBytes: info.quota.usage, account: { tier } }
     },
     async list(parentId, cursor) {

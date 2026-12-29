@@ -18,12 +18,15 @@ import {
   normalizeStorageDirectory,
 } from '@shared/download-metadata'
 import {
+  DEFAULT_PLAYBACK_ROUTE,
   DRIVE_ORIGINS,
   DRIVE_REAUTHORIZATION_MESSAGE,
   isCookieCloudDrive,
   isCookieCloudPrimaryDrive,
   isDeviceDrive,
   isSessionDrive,
+  type PlaybackRoute,
+  playbackRoutesOf,
   STORAGE_DIRECTORY_KEYS,
   type StorageChoice,
   type StorageCredentialsInput,
@@ -451,6 +454,16 @@ export async function updateStorage(
           : current.options.folderPath
       : undefined
 
+  const playbackRoute = patch.playbackRoute ?? current.options.playbackRoute
+  if (playbackRoute) {
+    const credentials = await readableCredentials(
+      credentialsSecret,
+      credentialsEncrypted ?? current.credentialsEncrypted,
+      current.kind,
+    )
+    assertPlaybackRoute(current.kind, playbackRoute, Boolean(credentials.cookieCloud))
+  }
+
   const updated = await repo.update(storageId, expectedUpdatedAt, {
     name: patch.name !== undefined ? patch.name.trim() : current.name,
     endpoint,
@@ -464,6 +477,7 @@ export async function updateStorage(
       ...(directories ? { directories } : {}),
       ...(folderPath ? { folderPath } : {}),
       ...(nextCookieCloud ? { cookieCloud: true } : {}),
+      ...(playbackRoute ? { playbackRoute } : {}),
     },
     isDefault: patch.isDefault !== undefined ? patch.isDefault : current.isDefault,
     isEnabled: patch.isEnabled !== undefined ? patch.isEnabled : current.isEnabled,
@@ -877,6 +891,16 @@ function normalizeFolderPath(value?: string | null): string | undefined {
   return trimmed || undefined
 }
 
+function assertPlaybackRoute(kind: StorageKind, route: PlaybackRoute, usesCookieCloud: boolean) {
+  if (playbackRoutesOf(kind).includes(route) && !(route === 'direct' && usesCookieCloud)) return
+  throw new StorageValidationError(
+    'playbackRoute',
+    route === 'direct'
+      ? "This drive's links need its sign-in, so players cannot read them directly. Choose another playback line first."
+      : 'This storage is always read directly.',
+  )
+}
+
 function toSummary(record: StorageRecord): StorageSummary {
   return {
     id: record.id,
@@ -894,6 +918,8 @@ function toSummary(record: StorageRecord): StorageSummary {
     isEnabled: record.isEnabled,
     credentialsConfigured: Boolean(record.credentialsEncrypted),
     ...(record.options.cookieCloud ? { cookieCloud: true } : {}),
+    playbackRoute:
+      playbackRoutesOf(record.kind).length > 0 ? (record.options.playbackRoute ?? DEFAULT_PLAYBACK_ROUTE) : null,
     healthStatus: record.healthStatus,
     healthMessage: record.healthMessage,
     healthCheckedAt: record.healthCheckedAt,
