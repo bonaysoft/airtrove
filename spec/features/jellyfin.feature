@@ -91,3 +91,10 @@ Feature: Jellyfin
     And the servers the drive first sends Airtrove to do not accept a connection
     When a Jellyfin client plays it
     Then Airtrove tries the drive's other servers, and the client gets the film from the first that answers
+
+  @jellyfin/path-names-storage @api
+  Scenario: A file's path in a Jellyfin client names the storage that holds it
+    Given two storages that keep their files under the same folder, one of them a Google Drive
+    When a Jellyfin client reads a film held in both
+    Then each version's path starts with its storage's name and goes on with folder and file names
+    And neither path shows a Google Drive folder id

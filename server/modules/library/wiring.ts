@@ -18,6 +18,7 @@ import { createLibraryVideoItems, createMediaFilesRepo } from './repos/video'
 
 export {
   createJellyfinAuth,
+  createJellyfinDisplayPath,
   createJellyfinLyrics,
   createJellyfinMusicGenres,
   createJellyfinPlayTargetFetch,

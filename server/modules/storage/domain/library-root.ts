@@ -24,6 +24,22 @@ export function splitLibraryKey(key: string): { folderId: string | null; path: s
   return { folderId, path: slash === -1 ? '' : key.slice(slash + 1) }
 }
 
+export interface StorageLabel {
+  name: string
+  kind: StorageKind
+  bucket: string
+  options: { folderPath?: string }
+}
+
+export function pathInStorage(storage: StorageLabel, key: string): string {
+  const { folderId, path } = splitLibraryKey(key)
+  const chosen = storage.bucket.trim() || 'root'
+  const inChosenFolder = storage.kind === 'google_drive' && (folderId === null || folderId === chosen)
+  const folder = inChosenFolder ? storage.options.folderPath : undefined
+  const name = storage.name.replace(/[/\\]+/gu, '-')
+  return `/${[name, folder, path.replace(/^\/+/u, '')].filter(Boolean).join('/')}`
+}
+
 export function displayPath(key: string): string {
   return splitLibraryKey(key).path
 }
