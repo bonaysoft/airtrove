@@ -10,6 +10,7 @@ import {
 import type { ShareTransferRecord } from '@server/modules/acquisition/ports'
 import { copyShareByDigests } from '@server/modules/acquisition/usecases/share-digest-copy'
 import type { StorageGateway, StorageRecord } from '@server/modules/storage'
+import { memoryReleaseRefusals } from '@server/test-support/memory-release-refusals'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RequestForbiddenError } from '../errors'
@@ -141,6 +142,7 @@ function makeDeps(
       '123pan': { digests: { algorithms: ['md5'] } },
       s3: {},
     } as unknown as Record<string, StorageGateway>,
+    releaseRefusalsRepo: memoryReleaseRefusals(),
     shareTransfersRepo: {
       findById: vi.fn(async (id: string) => transfers.find((record) => record.id === id) ?? null),
       findForRelease: vi.fn(async () => transfers[0] ?? null),

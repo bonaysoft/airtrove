@@ -54,6 +54,7 @@ export interface ShareTransferInput {
   targetStorageId: string
   /** [spec: requests/season-share-episodes] */
   episodes?: WantedEpisodes
+  acceptsShortFilm?: boolean
 }
 
 export interface ShareTransferResult {
@@ -122,7 +123,11 @@ export async function transferShareRelease(
   const work = await archiveSubject(
     deps.mediaKinds.acquisition,
     deps,
-    { id: record.id, resourceKey: input.mediaKey, spec: { title: release.title, ...(episodes ? { episodes } : {}) } },
+    {
+      id: record.id,
+      resourceKey: input.mediaKey,
+      spec: { title: release.title, acceptsShortFilm: input.acceptsShortFilm, ...(episodes ? { episodes } : {}) },
+    },
     config.options.directories,
   )
   const downloaded: DownloadedFile[] = files.map((file, fileIdx) => ({

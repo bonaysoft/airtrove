@@ -291,9 +291,51 @@ describe('a release picked by hand is brought in only the way chosen', () => {
     expect(items.filter((item) => item.probableFake)).toEqual([
       expect.objectContaining({ title: 'Film 9003 (2026) 1080p WEB-DL H.264', probableFake: fake }),
     ])
+  })
+
+  it('refuses a share whose film is far too short, and stores it when it is chosen again [spec: indexing/releases/fake-share-chosen-again]', async () => {
+    const film = new Uint8Array(1024)
+    const view = new DataView(film.buffer)
+    const box = (at: number, size: number, type: string) => {
+      view.setUint32(at, size)
+      film.set(new TextEncoder().encode(type), at + 4)
+    }
+    box(0, 16, 'ftyp')
+    box(16, 1008, 'moov')
+    box(24, 108, 'mvhd')
+    view.setUint32(24 + 8 + 12, 1000)
+    view.setUint32(24 + 8 + 16, 24 * 60_000)
+    const read = upstream(searches)
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input))
+      if (url.pathname === '/3/movie/9003')
+        return Response.json({ id: 9003, title: 'Film 9003', release_date: '2026-03-01', runtime: 150 })
+      if (url.href !== 'https://drive.test/film') return read(input)
+      const range = /bytes=(\d+)-(\d+)/u.exec(new Headers(init?.headers).get('range') ?? '')
+      const [start, end] = [Number(range?.[1]), Number(range?.[2])]
+      return new Response(film.slice(start, end + 1), {
+        status: 206,
+        headers: { 'Content-Range': `bytes ${start}-${end}/${film.length}` },
+      })
+    })
+    const registry = createDeps(runEnv).storageGateways as Record<string, StorageGateway>
+    const share = { ...file('https://drive.uc.cn/s/share-transfer'), path: 'Film 9003 (2026).mp4', sizeBytes: 1024 }
+    registry.uc = {
+      ...registry.uc,
+      listShareFiles: async () => [share],
+      createDownloadLink: async () => 'https://drive.test/film',
+    }
     const requestId = await approvedRequest(member)
-    const releaseId = items.find((item) => item.probableFake)?.id ?? ''
-    expect((await attempt(admin, requestId, { releaseId, storageId: UC_ID })).status).toBe(201)
+    const choose = async () => {
+      const found = (await searchShares(admin)).items.find((item) => item.title.includes('WEB-DL H.264'))
+      const answer = await attempt(admin, requestId, { releaseId: found?.id ?? '', storageId: UC_ID })
+      return { marked: found?.probableFake, status: answer.status, body: await answer.json() }
+    }
+    const refused = await choose()
+    expect(refused).toMatchObject({ marked: undefined, body: { reason: 'far-shorter-than-film' } })
+    expect(refused.status).not.toBe(201)
+    expect(await choose()).toMatchObject({ marked: { fileMinutes: 24, filmMinutes: 150 }, status: 201 })
+    expect((await searchShares(admin)).items.some((item) => item.probableFake)).toBe(false)
   })
 
   it('lists shares and how each drive takes them without writing, and transfers or misses only the picked share [spec: requests/manual-ingest-chosen-only]', async () => {

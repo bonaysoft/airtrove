@@ -70,6 +70,12 @@ Feature: Fetching releases
     Then the release is marked as probably a fake, with how long the file and the film run
     And it can still be chosen
 
+  @indexing/releases/fake-share-chosen-again @api
+  Scenario: A share marked as a fake is stored when an administrator chooses it all the same
+    Given a share marked in a search by hand as probably a fake of the film
+    When an administrator chooses that share for the film
+    Then it is stored whatever its length, and it is no longer marked as a fake
+
   @indexing/releases/http-release-to-device @unit
   Scenario: A release served as a file downloads to the device through Airtrove
     Given a release an indexer serves as a file at a web link

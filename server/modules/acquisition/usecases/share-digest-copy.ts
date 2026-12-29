@@ -46,6 +46,7 @@ export interface ShareDigestCopyInput {
   sourceStorageId: string
   /** [spec: requests/season-share-episodes] */
   episodes?: WantedEpisodes
+  acceptsShortFilm?: boolean
 }
 
 /** [spec: requests/cross-disk-instant] [spec: requests/share-digest-trust] */
@@ -121,7 +122,11 @@ export async function copyShareByDigests(
   const work = await archiveSubject(
     deps.mediaKinds.acquisition,
     deps,
-    { id: record.id, resourceKey: input.mediaKey, spec: { title: release.title, ...(episodes ? { episodes } : {}) } },
+    {
+      id: record.id,
+      resourceKey: input.mediaKey,
+      spec: { title: release.title, acceptsShortFilm: input.acceptsShortFilm, ...(episodes ? { episodes } : {}) },
+    },
     target.config.options.directories,
   )
   const downloaded: DownloadedFile[] = files.map((file, fileIdx) => ({
