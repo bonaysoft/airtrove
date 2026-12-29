@@ -52,7 +52,7 @@ test('connects a drive in storage settings and chooses it as the movie destinati
     await sheet.getByRole('button', { name: 'Done', exact: true }).click()
     const card = page.getByRole('article', { name: 'Cloud Movies' })
     await expect(card.getByText('Reauthorization required')).toBeVisible()
-    await card.getByRole('button', { name: /Cloud Movies/ }).click()
+    await card.getByRole('button', { name: /^More for/ }).click()
     await page.getByRole('menuitem', { name: 'Edit storage' }).click()
     await expect(sheet.getByText('Reauthorization required')).toBeVisible()
     await sheet.getByRole('button', { name: 'Update credentials' }).click()

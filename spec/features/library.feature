@@ -76,7 +76,7 @@ Feature: Library
   @library/scan-progress @web
   Scenario: An administrator sees what each storage scan has processed
     Given a storage scan whose total file count is not known
-    When the administrator views the storage
+    When the administrator opens the storage's scan
     Then the storage shows elapsed time, processed files and outcomes, including files skipped unchanged
     And it shows the folder and pending directories when reported, without guessing a completion percentage
 
@@ -125,7 +125,7 @@ Feature: Library
   Scenario: Scanning a storage starts in one click and files every media kind under its root
     Given a storage with a root folder holding a film, a series episode, an album, a book, an unidentified video and a file outside that root
     When an administrator clicks Scan on the storage card
-    Then the scan starts without asking for a folder or kind and shows its counts and unidentified link on the card
+    Then the scan starts without asking for a folder or kind and shows its unidentified link on the card and its counts in the scan's dialog
     And each kind under the storage root enters the library while the file outside it does not
 
   @library/scan-keeps-unidentified @unit

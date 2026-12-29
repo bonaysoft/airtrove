@@ -6,10 +6,13 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { adminButtonClass, adminButtonLightClass } from '@/features/admin/admin-ui'
 import { type LineSpeed, timeLine } from '@/features/admin/playback-speed'
+import { StorageLogo } from '@/features/admin/storage-state'
 import { getStorage, updateStorage } from '@/shared/api'
 import { formatSpeed } from '@/shared/lib/format-size'
 import { cn } from '@/shared/lib/utils'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/shared/ui/sheet'
+
+const LINES_AT_ONCE = 5
 
 type Results = Partial<Record<PlaybackRoute, LineSpeed>>
 
@@ -22,7 +25,30 @@ function fastestOf(results: Results): string | undefined {
   return fastest?.route
 }
 
-export function PlaybackLineDialog({
+export function PlaybackLineSheet({
+  storage,
+  open,
+  onOpenChange,
+  onUpdated,
+}: {
+  storage: StorageSummary | null
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onUpdated: (storage: StorageSummary) => void
+}) {
+  return (
+    <Sheet open={open && storage !== null} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="right"
+        className="flex w-full flex-col gap-0 bg-ground-raise p-0 sm:max-w-[520px] data-[side=right]:sm:max-w-[520px]"
+      >
+        {storage ? <PlaybackLines storage={storage} onOpenChange={onOpenChange} onUpdated={onUpdated} /> : null}
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+function PlaybackLines({
   storage,
   onOpenChange,
   onUpdated,
@@ -34,10 +60,11 @@ export function PlaybackLineDialog({
   const { t } = useTranslation()
   const [selected, setSelected] = useState(storage.playbackRoute)
   const [results, setResults] = useState<Results>({})
-  const [testing, setTesting] = useState<PlaybackRoute | null>(null)
+  const [testing, setTesting] = useState<readonly PlaybackRoute[]>([])
+  const [runningTest, setRunningTest] = useState(false)
   const running = useRef<AbortController | null>(null)
-  const routes = playbackRoutesOf(storage.kind)
-  const fastest = testing ? undefined : fastestOf(results)
+  const routes = playbackRoutesOf(storage.kind).filter((route) => route !== 'direct' || !storage.cookieCloud)
+  const fastest = runningTest ? undefined : fastestOf(results)
 
   useEffect(() => () => running.current?.abort(), [])
 
@@ -45,16 +72,25 @@ export function PlaybackLineDialog({
     const run = new AbortController()
     running.current = run
     setResults({})
+    setRunningTest(true)
     try {
-      for (const route of routes) {
-        setTesting(route)
-        const speed = await timeLine(storage.id, route, run.signal)
-        setResults((current) => ({ ...current, [route]: speed }))
+      for (let start = 0; start < routes.length; start += LINES_AT_ONCE) {
+        const batch = routes.slice(start, start + LINES_AT_ONCE)
+        setTesting(batch)
+        await Promise.all(
+          batch.map(async (route) => {
+            const speed = await timeLine(storage.id, route, run.signal)
+            setResults((current) => ({ ...current, [route]: speed }))
+            setTesting((current) => current.filter((other) => other !== route))
+          }),
+        )
       }
     } catch (error) {
       if (!run.signal.aborted) throw error
     } finally {
-      setTesting(null)
+      setTesting([])
+      running.current = null
+      setRunningTest(false)
     }
   }
 
@@ -72,12 +108,19 @@ export function PlaybackLineDialog({
   })
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{t('playbackLineTitle', { name: storage.name })}</DialogTitle>
-          <DialogDescription>{t('playbackLineDescription')}</DialogDescription>
-        </DialogHeader>
+    <>
+      <SheetHeader className="shrink-0 border-line border-b px-6 pt-5 pb-4">
+        <div className="flex items-center gap-3.5 pr-9">
+          <StorageLogo kind={storage.kind} />
+          <div className="min-w-0">
+            <SheetTitle className="font-semibold text-[18px] text-ink tracking-[-0.02em]">
+              {t('playbackLine')}
+            </SheetTitle>
+            <SheetDescription className="mt-0.5 truncate text-[13px] text-ink-3">{storage.name}</SheetDescription>
+          </div>
+        </div>
+      </SheetHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <fieldset className="grid gap-1.5" disabled={save.isPending}>
           <legend className="sr-only">{t('playbackLine')}</legend>
           {routes.map((route) => (
@@ -102,7 +145,7 @@ export function PlaybackLineDialog({
                 ) : null}
               </span>
               <span className="shrink-0 text-right text-[13px] text-ink-2 tabular-nums">
-                {testing === route ? (
+                {testing.includes(route) ? (
                   <LoaderCircle className="size-4 motion-safe:animate-spin" aria-label={t('playbackLineTesting')} />
                 ) : (
                   <LineResult result={results[route]} fastest={fastest === route} />
@@ -111,26 +154,26 @@ export function PlaybackLineDialog({
             </label>
           ))}
         </fieldset>
-        <p className="text-[12px] text-ink-3 leading-normal">{t('playbackLineTestNote')}</p>
-        <div className="flex flex-wrap justify-end gap-2">
-          <button
-            type="button"
-            className={adminButtonClass}
-            onClick={() => (testing ? running.current?.abort() : void testLines())}
-          >
-            {testing ? t('playbackLineStopTest') : t('playbackLineTest')}
-          </button>
-          <button
-            type="button"
-            className={adminButtonLightClass}
-            disabled={!selected || selected === storage.playbackRoute || save.isPending}
-            onClick={() => selected && save.mutate(selected)}
-          >
-            {t('playbackLineSwitch')}
-          </button>
-        </div>
-      </DialogContent>
-    </Dialog>
+        <p className="mt-4 text-[12px] text-ink-3 leading-normal">{t('playbackLineTestNote')}</p>
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-line border-t px-6 py-4">
+        <button
+          type="button"
+          className={adminButtonClass}
+          onClick={() => (runningTest ? running.current?.abort() : void testLines())}
+        >
+          {runningTest ? t('playbackLineStopTest') : t('playbackLineTest')}
+        </button>
+        <button
+          type="button"
+          className={adminButtonLightClass}
+          disabled={!selected || selected === storage.playbackRoute || save.isPending}
+          onClick={() => selected && save.mutate(selected)}
+        >
+          {t('playbackLineSwitch')}
+        </button>
+      </div>
+    </>
   )
 }
 

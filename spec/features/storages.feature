@@ -136,7 +136,8 @@ Feature: Storages
     Given an administrator with a drive that reports its quota and holds films, series, music, books and unidentified files
     When they open Admin › Storages
     Then each card shows the space each kind of content takes in its own colour, and the free space
-    And a storage that is nearly full is marked, and a storage with unidentified files links to matching them
+    And the account and the folder each have their own place, with the folder written as one path
+    And a storage that is nearly full or over its quota is marked, and a storage with unidentified files links to matching them
 
   @storages/add-guided @web
   Scenario: Adding a storage guides the administrator through their provider's setup

@@ -17,11 +17,6 @@ export function formatSize(bytes: number): string {
   return `${sizeAmount(Math.max(0, bytes), unit)} ${SIZE_UNITS[unit]}`
 }
 
-export function formatSizeLike(bytes: number, like: number): string {
-  const unit = sizeUnit(Math.max(0, like))
-  return `${sizeAmount(Math.max(0, bytes), unit)} ${SIZE_UNITS[unit]}`
-}
-
 export function formatSizeOf(used: number, total: number): string {
   const unit = sizeUnit(total)
   return `${sizeAmount(Math.max(0, used), unit)} / ${sizeAmount(total, unit)} ${SIZE_UNITS[unit]}`

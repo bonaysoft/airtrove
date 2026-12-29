@@ -392,6 +392,14 @@ export function driveCredentialsError(kind: SessionDriveKind, form: DriveFieldsS
   if (!editing) return 'storageDriveUnavailable'
 }
 
+export function plainFolderPath(path: string | null | undefined): string {
+  return (path ?? '')
+    .split('/')
+    .map((name) => name.trim())
+    .filter(Boolean)
+    .join('/')
+}
+
 export function driveCredentials(kind: SessionDriveKind, form: DriveFieldsState): StorageCredentialsInput {
   if (isUsingCookieCloud(kind, form)) return { cookieCloud: true }
   if (isDeviceDrive(kind) && form.driveAuthorization) return { authorization: form.driveAuthorization }
