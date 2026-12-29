@@ -70,6 +70,12 @@ Feature: Fetching releases
     Then the release is marked as probably a fake, with how long the file and the film run
     And it can still be chosen
 
+  @indexing/releases/fake-release-listed-last @web
+  Scenario: A search by hand does not recommend a known fake
+    Given a search by hand whose best release by the rules is marked as probably a fake
+    When its results are listed by the rules or by best match
+    Then the fake comes after every other release and is not labelled as recommended
+
   @indexing/releases/fake-share-chosen-again @api
   Scenario: A share marked as a fake is stored when an administrator chooses it all the same
     Given a share marked in a search by hand as probably a fake of the film
