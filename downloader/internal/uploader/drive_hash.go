@@ -151,7 +151,9 @@ func DriveDigests(ctx context.Context, path string, size int64, challenge *proto
 		return nil, errors.New("missing file digest")
 	}
 	out := io.MultiWriter(writers...)
-	source := &readCounter{from: f, onRead: onRead}
+	ahead := newReadAhead(f)
+	defer ahead.Close()
+	source := &readCounter{from: ahead, onRead: onRead}
 	buf := make([]byte, 256<<10)
 	var read int64
 	for {

@@ -35,7 +35,9 @@ func HashForChallenge(path string, size int64, seed string, set *HashSet, onRead
 	if set != nil {
 		digest, out = set.sha1, set
 	}
-	n, err := io.Copy(out, &readCounter{from: f, onRead: onRead})
+	ahead := newReadAhead(f)
+	defer ahead.Close()
+	n, err := io.Copy(out, &readCounter{from: ahead, onRead: onRead})
 	if err != nil {
 		return nil, fmt.Errorf("hash %s: %w", path, err)
 	}
