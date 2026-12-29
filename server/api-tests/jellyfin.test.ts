@@ -3210,7 +3210,7 @@ it('[spec: jellyfin/path-names-storage] shows each version of a film under the n
       name: 'My Drive',
       kind: 'google_drive',
       bucket: '1AbC',
-      options: { folderPath: 'Airtrove' },
+      options: { folderPath: 'Media / Airtrove' },
       key: 'folder-id:1AbC/Movies/Film.mkv',
     },
   ]
@@ -3237,7 +3237,7 @@ it('[spec: jellyfin/path-names-storage] shows each version of a film under the n
     const { MediaSources } = (await (await client.request(path)).json()) as { MediaSources: Array<{ Path: string }> }
     return MediaSources.map((source) => source.Path).sort()
   }
-  const shown = ['/Home S3/Airtrove/Movies/Film.mkv', '/My Drive/Airtrove/Movies/Film.mkv']
+  const shown = ['/Home S3/Airtrove/Movies/Film.mkv', '/My Drive/Media/Airtrove/Movies/Film.mkv']
   expect(await read(`/Items/${film?.Id}/PlaybackInfo`)).toEqual(shown)
   expect(await read(`/Users/${userId}/Items/${film?.Id}`)).toEqual(shown)
 })
