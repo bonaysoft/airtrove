@@ -1,10 +1,12 @@
 import { type DownloadTaskGroup, downloadTaskGroup } from '@shared/download-task-groups'
 import type { DownloadTaskStatus } from '@shared/types/acquisition'
 
-const GROUP_ORDER: readonly DownloadTaskGroup[] = ['active', 'queued', 'failed', 'completed']
-
+// [spec: downloads/list/moving-first]
 export function movingFirst<T extends { status: DownloadTaskStatus }>(tasks: readonly T[]): T[] {
-  return GROUP_ORDER.flatMap((group) => tasks.filter((task) => downloadTaskGroup(task.status) === group))
+  const inGroup = (group: DownloadTaskGroup) => (task: T) => downloadTaskGroup(task.status) === group
+  const active = tasks.filter(inGroup('active'))
+  const queued = tasks.filter(inGroup('queued'))
+  return [...active, ...queued, ...tasks.filter((task) => !active.includes(task) && !queued.includes(task))]
 }
 
 export function transferPercent(movedBytes: number, totalBytes: number | null): number | null {
