@@ -1,6 +1,7 @@
 package mediatags
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -122,6 +123,8 @@ func TestReportsNoLengthForAMatroskaFileThatDoesNotSayIt(t *testing.T) {
 		"no info before the video": {0x1f, 0x43, 0xb6, 0x75, 0x80},
 		"info without a length":    append(append([]byte{}, info...), 0x87, 0x2a, 0xd7, 0xb1, 0x83, 0x0f, 0x42, 0x40),
 		"length of a wrong size":   append(append([]byte{}, info...), 0x85, 0x44, 0x89, 0x82, 0x01, 0x02),
+		"info of absurd size":      append(append([]byte{}, info...), 0x08, 0x7f, 0xff, 0xff, 0xff),
+		"endless elements first":   append(bytes.Repeat([]byte{0xec, 0x80}, 1000), append(append([]byte{}, info...), 0x87, 0x44, 0x89, 0x84, 0x47, 0x00, 0x00, 0x00)...),
 		"cut off":                  append(append([]byte{}, info...), 0x8b, 0x44, 0x89, 0x88, 0x40),
 	}
 	for name, rest := range cases {

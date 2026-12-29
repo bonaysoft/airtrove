@@ -1,6 +1,7 @@
 package mediatags
 
 import (
+	"bytes"
 	"encoding/binary"
 	"io"
 	"math"
@@ -15,6 +16,9 @@ const (
 	ebmlDuration       = 0x4489
 
 	defaultTimestampScale = 1_000_000
+
+	maxElementsBeforeInfo = 1000
+	maxInfoBytes          = 1 << 20
 )
 
 type ebmlElement struct {
@@ -75,13 +79,17 @@ func matroskaDuration(r io.ReadSeeker) (int64, error) {
 	if segment.id != ebmlSegment {
 		return 0, errNoDuration
 	}
-	for {
+	for range maxElementsBeforeInfo {
 		element, err := readElement(r)
 		if err != nil {
 			return 0, err
 		}
-		if element.id == ebmlInfo && !element.unsized {
-			return segmentDuration(io.LimitReader(r, element.size))
+		if element.id == ebmlInfo && element.size <= maxInfoBytes {
+			info := make([]byte, element.size)
+			if _, err := io.ReadFull(r, info); err != nil {
+				return 0, err
+			}
+			return segmentDuration(bytes.NewReader(info))
 		}
 		if element.id == ebmlCluster || element.unsized {
 			return 0, errNoDuration
@@ -90,6 +98,7 @@ func matroskaDuration(r io.ReadSeeker) (int64, error) {
 			return 0, err
 		}
 	}
+	return 0, errNoDuration
 }
 
 func segmentDuration(info io.Reader) (int64, error) {
