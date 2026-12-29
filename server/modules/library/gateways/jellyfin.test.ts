@@ -3,9 +3,11 @@ import type { AppPasswordsRepo } from '@server/modules/identity/ports'
 import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
 import { createStoredFileProxy } from '@server/modules/storage/gateways/stored-file-proxy'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { FETCHED_SUBTITLE_STORAGE_ID } from '../domain/subtitle-search'
 import type { JellyfinGatewayDeps as Deps } from './jellyfin'
 import {
   createJellyfinAuth,
+  createJellyfinDisplayPath,
   createJellyfinMusicGenres,
   createJellyfinPlayTargetFetch,
   createJellyfinStorageRegistry,
@@ -61,6 +63,32 @@ async function fakeDeps() {
 }
 
 describe('Jellyfin host adapters', () => {
+  it('reads each storage once however many of its files a response shows', async () => {
+    const get = vi.fn(async (id: string) =>
+      id === 'gone' ? null : { name: `Drive ${id}`, kind: 'google_drive', bucket: 'A', options: {} },
+    )
+    const show = createJellyfinDisplayPath({ storagesRepo: { get } } as unknown as Deps)
+    const shown = await Promise.all([
+      show({ storageId: '1', path: 'folder-id:A/Movies/A.mkv' }),
+      show({ storageId: '1', path: 'folder-id:A/Movies/A.srt' }),
+      show({ storageId: '2', path: 'folder-id:A/Movies/A.mkv' }),
+      show({ storageId: 'gone', path: 'folder-id:A/Movies/A.mkv' }),
+      show({ storageId: FETCHED_SUBTITLE_STORAGE_ID, path: 'subtitle-1.srt' }),
+    ])
+    expect(shown).toEqual([
+      '/Drive 1/Movies/A.mkv',
+      '/Drive 1/Movies/A.srt',
+      '/Drive 2/Movies/A.mkv',
+      'Movies/A.mkv',
+      'subtitle-1.srt',
+    ])
+    expect(get.mock.calls).toEqual([['1'], ['2'], ['gone']])
+  })
+
+  it('refuses to show paths without a storages repository', () => {
+    expect(() => createJellyfinDisplayPath({})).toThrow('Storages repository is not configured.')
+  })
+
   it('serves each browsing genre and Other from the instance origin', async () => {
     const genres = await createJellyfinMusicGenres(
       { musicGenreGraph: async () => new Map() },
