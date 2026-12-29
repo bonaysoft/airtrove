@@ -82,15 +82,15 @@ export function bookWork(book: Book): ArchiveWork & Book {
       return refuseTagged(tags, files, outcomes)
     },
     check(placed) {
-      if (totals.size > 1) return 'chapter-count-mismatch'
+      if (totals.size > 1) return { reason: 'chapter-count-mismatch' }
       const positions = placed.map(({ position }) => position)
-      if (positions.includes('whole') && placed.length > 1) return 'duplicate-position'
+      if (positions.includes('whole') && placed.length > 1) return { reason: 'duplicate-position' }
       const chapters = positions.filter((position) => /^\d+$/u.test(position)).map(Number)
       const lastChapter = Math.max(0, ...chapters)
       if (!lastChapter) return null
-      if (lastChapter !== placed.length) return 'chapter-gap'
+      if (lastChapter !== placed.length) return { reason: 'chapter-gap' }
       const [total] = totals
-      return total !== undefined && lastChapter !== total ? 'chapter-count-mismatch' : null
+      return total !== undefined && lastChapter !== total ? { reason: 'chapter-count-mismatch' } : null
     },
   }
 }

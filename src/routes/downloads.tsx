@@ -1,6 +1,17 @@
 import { downloadTaskGroup } from '@shared/download-task-groups'
 import type { DownloadSummary, DownloadTaskStatus, DownloadWork, LeftOutFile } from '@shared/types/acquisition'
-import { BrushCleaning, Download, DownloadCloud, LoaderCircle, Pause, Play, RotateCcw, Trash2, X } from 'lucide-react'
+import {
+  ArchiveRestore,
+  BrushCleaning,
+  Download,
+  DownloadCloud,
+  LoaderCircle,
+  Pause,
+  Play,
+  RotateCcw,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
@@ -191,6 +202,8 @@ function DownloadRow({ task, onPlay }: { task: DownloadSummary; onPlay: () => vo
   const cancel = useCancelNodeTask()
   const group = downloadTaskGroup(task.status)
   const paused = task.status === 'paused'
+  const { isAdmin } = useAuth()
+  const fake = task.leftOutFiles.find((file) => file.reason === 'far-shorter-than-film')
   const handedOff = !task.monitoringSupported && task.status === 'submitted'
 
   function handlePause() {
@@ -206,11 +219,14 @@ function DownloadRow({ task, onPlay }: { task: DownloadSummary; onPlay: () => vo
     )
   }
 
-  function handleRetry() {
-    retry.mutate(task.id, {
-      onSuccess: () => toast.success(t('downloadRetried')),
-      onError: (error) => toast.error(downloadActionError(error, t('downloadRetryFailed'), t)),
-    })
+  function handleRetry(acceptsShortFilm = false) {
+    retry.mutate(
+      { id: task.id, acceptsShortFilm },
+      {
+        onSuccess: () => toast.success(t('downloadRetried')),
+        onError: (error) => toast.error(downloadActionError(error, t('downloadRetryFailed'), t)),
+      },
+    )
   }
 
   function handleCancel() {
@@ -299,7 +315,9 @@ function DownloadRow({ task, onPlay }: { task: DownloadSummary; onPlay: () => vo
           handedOff
             ? t('downloadHandedOff')
             : group === 'failed'
-              ? (failureText(task.failureCode, task.errorMessage, t) ?? getStatusLabel(task.status, t))
+              ? fake
+                ? t('downloadProbablyFake', { file: fake.fileMinutes, film: fake.filmMinutes })
+                : (failureText(task.failureCode, task.errorMessage, t) ?? getStatusLabel(task.status, t))
               : task.queueReason && task.status === 'queued'
                 ? t(`downloadQueueReason_${task.queueReason}`)
                 : group === 'queued'
@@ -309,6 +327,18 @@ function DownloadRow({ task, onPlay }: { task: DownloadSummary; onPlay: () => vo
         actions={
           group === 'failed' ? (
             <>
+              {fake && isAdmin ? (
+                <button
+                  type="button"
+                  className={rowButtonClass}
+                  title={t('downloadStoreAnyway')}
+                  aria-label={t('downloadStoreAnyway')}
+                  disabled={retry.isPending || remove.isPending}
+                  onClick={() => handleRetry(true)}
+                >
+                  <ArchiveRestore aria-hidden="true" />
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={rowButtonClass}
@@ -325,7 +355,7 @@ function DownloadRow({ task, onPlay }: { task: DownloadSummary; onPlay: () => vo
                 title={t('retry')}
                 aria-label={t('retryDownloadTitle', { title })}
                 disabled={retry.isPending || remove.isPending}
-                onClick={handleRetry}
+                onClick={() => handleRetry()}
               >
                 {retry.isPending ? <LoaderCircle className="animate-spin" /> : <RotateCcw aria-hidden="true" />}
               </button>

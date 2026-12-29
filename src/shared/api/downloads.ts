@@ -105,10 +105,12 @@ export function resumeDownloadTask(id: string): Promise<unknown> {
   })
 }
 
-export function retryDownloadTask(id: string): Promise<unknown> {
-  return apiRequest(`/api/downloads/${encodeURIComponent(id)}/retries`, 'Failed to retry the download.', {
-    method: 'POST',
-  })
+export function retryDownloadTask(id: string, input: { acceptsShortFilm?: boolean } = {}): Promise<unknown> {
+  return apiRequest(
+    `/api/downloads/${encodeURIComponent(id)}/retries`,
+    'Failed to retry the download.',
+    jsonBody(input),
+  )
 }
 
 export async function listDownloadFiles(id: string): Promise<DownloadFile[]> {

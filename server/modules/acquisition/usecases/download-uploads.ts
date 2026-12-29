@@ -158,7 +158,7 @@ async function archiveManifest(
   const { placements, leftOut } = planArchive(input.files, work, directories)
   await deps.downloadsRepo.recordLeftOutFiles(download.id, leftOut)
   if (placements.length === 0) {
-    await failDownloadOnRefusal(deps, claims.userId, download.id, uploadsRepo)
+    await failDownloadOnRefusal(deps, claims.userId, download.id, uploadsRepo, leftOut)
     throw new NoMatchingFilesError(leftOut)
   }
   const ticketed = input.uploadTicket
@@ -465,6 +465,13 @@ export async function completeDownloadUpload(
   return { session: toSession(updatedUpload), created: true }
 }
 
+function refusalOf(leftOut: LeftOutFile[]): string {
+  const short = leftOut.find(({ reason }) => reason === 'far-shorter-than-film')
+  return short
+    ? `The video runs ${short.fileMinutes} minutes, but the film runs ${short.filmMinutes}, so it is probably a fake`
+    : 'No files in this download match the requested work'
+}
+
 // ! End the download on the Worker: the agent's task.failed can be lost on a reconnect.
 // ! A refusal is only terminal before anything uploaded, so a refused replay keeps the download retryable.
 async function failDownloadOnRefusal(
@@ -472,6 +479,7 @@ async function failDownloadOnRefusal(
   userId: string,
   downloadId: string,
   uploadsRepo: NonNullable<Deps['downloadUploadsRepo']>,
+  leftOut: LeftOutFile[],
 ): Promise<void> {
   const current = await deps.downloadsRepo.get(userId, downloadId)
   if (!current || ENDED_STATUSES.includes(current.status)) return
@@ -479,7 +487,7 @@ async function failDownloadOnRefusal(
   if (uploads.some((upload) => upload.status !== 'canceled')) return
   const failed = await deps.downloadsRepo.update(userId, current.id, current.updatedAt, {
     status: 'failed',
-    error: 'No files in this download match the requested work (/problems/no-matching-files).',
+    error: `${refusalOf(leftOut)} (/problems/no-matching-files).`,
     downloadBps: 0,
     storageUploadBps: 0,
   })

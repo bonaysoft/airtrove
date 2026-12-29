@@ -1,6 +1,7 @@
 package mediatags
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -102,6 +103,40 @@ func TestReadsTheDurationOfAFlacBehindAnID3v2Header(t *testing.T) {
 		t.Fatal(err)
 	}
 	if facts := Read(path); facts.DurationMs == nil || *facts.DurationMs != 2500 {
-		t.Fatalf("durationMs = %v, want 2500", facts.DurationMs)
+		t.Fatalf("durationMs = %v, want 2600", facts.DurationMs)
+	}
+}
+
+// [spec: downloads/nodes/report-tags]
+func TestReadsTheLengthOfAMatroskaFilm(t *testing.T) {
+	facts := Read(renamed(t, "film.mkv", "Film.2026.1080p.mp4"))
+	if facts.DurationMs == nil || *facts.DurationMs != 2600 {
+		t.Fatalf("durationMs = %v, want 2600", facts.DurationMs)
+	}
+}
+
+func TestReportsNoLengthForAMatroskaFileThatDoesNotSayIt(t *testing.T) {
+	header := []byte{0x1a, 0x45, 0xdf, 0xa3, 0x80}
+	segment := []byte{0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
+	info := []byte{0x15, 0x49, 0xa9, 0x66}
+	cases := map[string][]byte{
+		"no info before the video": {0x1f, 0x43, 0xb6, 0x75, 0x80},
+		"info without a length":    append(append([]byte{}, info...), 0x87, 0x2a, 0xd7, 0xb1, 0x83, 0x0f, 0x42, 0x40),
+		"length of a wrong size":   append(append([]byte{}, info...), 0x85, 0x44, 0x89, 0x82, 0x01, 0x02),
+		"info of absurd size":      append(append([]byte{}, info...), 0x08, 0x7f, 0xff, 0xff, 0xff),
+		"endless elements first":   append(bytes.Repeat([]byte{0xec, 0x80}, 1000), append(append([]byte{}, info...), 0x87, 0x44, 0x89, 0x84, 0x47, 0x00, 0x00, 0x00)...),
+		"cut off":                  append(append([]byte{}, info...), 0x8b, 0x44, 0x89, 0x88, 0x40),
+	}
+	for name, rest := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "film.mkv")
+			data := append(append(append([]byte{}, header...), segment...), rest...)
+			if err := os.WriteFile(path, data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if got := Read(path).DurationMs; got != nil {
+				t.Fatalf("durationMs = %d, want none", *got)
+			}
+		})
 	}
 }

@@ -256,6 +256,47 @@ describe('a download that failed', () => {
   })
 })
 
+describe('a film refused as a probable fake', () => {
+  const serveFake = () => {
+    const retries: unknown[] = []
+    server.use(
+      http.get('/api/downloads', () =>
+        HttpResponse.json({
+          items: [
+            download('Dune', {
+              status: 'failed',
+              stage: null,
+              error: 'The video runs 24 minutes (/problems/no-matching-files).',
+              leftOutFiles: [{ path: 'Dune.mkv', reason: 'far-shorter-than-film', fileMinutes: 24, filmMinutes: 151 }],
+            }),
+          ],
+          pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+        }),
+      ),
+      http.post('/api/downloads/Dune/retries', async ({ request }) => {
+        retries.push(await request.json())
+        return HttpResponse.json(download('Dune-again', {}), { status: 201 })
+      }),
+    )
+    return retries
+  }
+
+  it('says how long the file and the film run, and lets an administrator store it anyway [spec: downloads/tasks/archive/fake-film-stored-anyway]', async () => {
+    const retries = serveFake()
+    renderApp('/downloads', { role: 'admin' })
+    expect(await screen.findByText('Probably a fake: the file runs 24 min, the film 151 min')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Store anyway' }))
+    await waitFor(() => expect(retries).toEqual([{ acceptsShortFilm: true }]))
+  })
+
+  it('shows other members the reason without that choice [spec: downloads/tasks/archive/fake-film-stored-anyway]', async () => {
+    serveFake()
+    renderApp('/downloads', { role: 'user' })
+    expect(await screen.findByText(/Probably a fake/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Store anyway' })).not.toBeInTheDocument()
+  })
+})
+
 describe('a download’s peers', () => {
   it('shows a running torrent’s connections and seeders, and a web download’s connections alone [spec: downloads/tasks/progress/connections-and-seeders-shown]', async () => {
     const progress = {

@@ -39,6 +39,8 @@ export type Identified =
   | { file: ArchiveCandidate; path: string; position: string; episodeNumber?: number }
   | { file: ArchiveCandidate; reason: LeftOutReason }
 
+export type Refusal = Omit<LeftOutFile, 'path'>
+
 export interface ArchiveWork {
   readonly kind: 'movie' | 'series' | 'album' | 'book' | 'files'
   readonly accept: readonly FileClass[]
@@ -46,7 +48,7 @@ export interface ArchiveWork {
   // ! The resolved format wins over the file's own name (a CDN may call an mp3 `.data`).
   readonly resolvedFormat?: { readonly fileClass: FileClass; readonly contentType: string }
   identify(files: ArchiveCandidate[], directories: ResolvedStorageDirectories, fileCount: number): Identified[]
-  check?(placed: Array<Extract<Identified, { path: string }>>): LeftOutReason | null
+  check?(placed: Array<Extract<Identified, { path: string }>>): Refusal | null
 }
 
 export interface ArchivePlan {
@@ -129,7 +131,7 @@ export function planArchive(
   }
   const placed: Array<Extract<Identified, { path: string }>> = []
   const positions = new Set<string>()
-  let refusal: LeftOutReason | null = null
+  let refusal: Refusal | null = null
   for (const result of identified) {
     if ('reason' in result) {
       leftOut.push({ path: result.file.path, reason: result.reason })
@@ -137,7 +139,7 @@ export function planArchive(
       positions.has(result.position) ||
       (work.duplicates === 'leave-out-all' && (claims.get(result.position) ?? 0) > 1)
     ) {
-      if (work.duplicates === 'refuse') refusal = 'duplicate-position'
+      if (work.duplicates === 'refuse') refusal = { reason: 'duplicate-position' }
       leftOut.push({ path: result.file.path, reason: 'duplicate-position' })
     } else {
       positions.add(result.position)
@@ -147,8 +149,8 @@ export function planArchive(
 
   refusal ??= work.check?.(placed) ?? null
   if (refusal) {
-    const reason = refusal
-    return { placements: [], leftOut: [...leftOut, ...placed.map(({ file }) => ({ path: file.path, reason }))] }
+    const why = refusal
+    return { placements: [], leftOut: [...leftOut, ...placed.map(({ file }) => ({ path: file.path, ...why }))] }
   }
   return {
     placements: placed

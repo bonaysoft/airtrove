@@ -35,6 +35,21 @@ Feature: Archiving downloads
     And a release whose film file names another film of another year is refused
 
 
+  @downloads/tasks/archive/fake-film-refused @unit
+  Scenario: A film file far shorter than the film is refused as a probable fake
+    Given a finished film download whose video runs less than half as long as the film
+    When it is archived
+    Then nothing is stored, and the download fails saying how long the file and the film run
+    And a film in parts is judged by the length of all its parts together
+    And a file whose length cannot be read, a film whose length is not known and a film under 40 minutes are stored as before
+
+  @downloads/tasks/archive/fake-film-stored-anyway @web
+  Scenario: An administrator stores a film that was refused as a fake
+    Given a film download refused because its file is far shorter than the film
+    When an administrator chooses to store it anyway
+    Then the same release is downloaded again and stored whatever its length
+    And other members see why it was refused, without that choice
+
   @downloads/tasks/archive/release-group-name-filed @unit
   Scenario: A media file named after its release group is filed
     Given a film download whose video file ends with its release group's name, such as -RARBG or -ETRG

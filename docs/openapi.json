@@ -34428,6 +34428,11 @@
                   "null"
                 ]
               },
+              "runtimeMinutes": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Absent when the length is not known."
+              },
               "language": {
                 "type": [
                   "string",
@@ -42623,6 +42628,10 @@
             "type": "string",
             "format": "uuid",
             "description": "Another enabled downloader to run the download on."
+          },
+          "acceptsShortFilm": {
+            "type": "boolean",
+            "description": "Administrators only. Stores the film even when its file runs less than half as long as the film."
           }
         }
       },
@@ -44350,8 +44359,19 @@
               "duplicate-position",
               "chapter-gap",
               "chapter-count-mismatch",
-              "not-wanted-episode"
+              "not-wanted-episode",
+              "far-shorter-than-film"
             ]
+          },
+          "fileMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How long the video runs, for `far-shorter-than-film`."
+          },
+          "filmMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How long the film runs, for `far-shorter-than-film`."
           }
         }
       },

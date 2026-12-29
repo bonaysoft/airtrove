@@ -91,6 +91,34 @@ describe('planArchive', () => {
     expect(formats.leftOut).toEqual([{ path: 'Fight.Club.1999.DVD5.mkv', reason: 'extra-video' }])
   })
 
+  describe('[spec: downloads/tasks/archive/fake-film-refused]', () => {
+    const minutes = (count: number) => count * 60_000
+    const film = (runtimeMinutes: number | null) =>
+      filmWork({ title: 'Dune', year: 2026, tmdbId: 9, titles: ['Dune'], runtimeMinutes })
+    const video = (path: string, length?: number) => ({
+      ...file(path),
+      ...(length === undefined ? {} : { durationMs: minutes(length) }),
+    })
+
+    it('refuses a film file that runs less than half as long as the film', () => {
+      expect(planArchive([video('Dune.2026.WEB-DL.mkv', 24.2)], film(151))).toEqual({
+        placements: [],
+        leftOut: [{ path: 'Dune.2026.WEB-DL.mkv', reason: 'far-shorter-than-film', fileMinutes: 24, filmMinutes: 151 }],
+      })
+    })
+
+    it.each([
+      ['a file half as long', [video('Dune.mkv', 75.5)], 151],
+      ['parts that make up the film together', [video('Dune.CD1.mkv', 60), video('Dune.CD2.mkv', 60)], 151],
+      ['a file whose length is not known', [video('Dune.mkv')], 151],
+      ['parts of which one length is not known', [video('Dune.CD1.mkv', 10), video('Dune.CD2.mkv')], 151],
+      ['a film whose length is not known', [video('Dune.mkv', 1)], null],
+      ['a short film', [video('Dune.mkv', 1)], 39],
+    ])('stores %s', (_name, files, runtime) => {
+      expect(planArchive(files, film(runtime)).placements).toHaveLength(files.length)
+    })
+  })
+
   it('stores a film whose title names one part as the film when no other part is there', () => {
     const plan = planArchive(
       [file('Film.Part.1.2010.mkv', 900), file('Film.Part.1.Featurette.mkv', 100)],

@@ -30,7 +30,7 @@ export interface SearchWanted {
 export interface ArchiveSubjectInput {
   id: string
   resourceKey: string
-  spec: { title?: string; category?: string; songKey?: string; episodes?: WantedEpisodes }
+  spec: { title?: string; category?: string; songKey?: string; episodes?: WantedEpisodes; acceptsShortFilm?: boolean }
 }
 
 export interface AcquisitionKind {
