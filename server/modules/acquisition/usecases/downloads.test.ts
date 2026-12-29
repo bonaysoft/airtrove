@@ -301,6 +301,10 @@ describe('unified download management', () => {
     expect(dispatched).toEqual([retried.id])
 
     await expect(retryDownload(deps, env, failed.userId, retried.id)).rejects.toThrow('Only a failed or canceled')
+
+    records.set(retried.id, { ...(records.get(retried.id) as DownloadRecord), status: 'failed' })
+    const accepted = await retryDownload(deps, env, failed.userId, retried.id, { acceptsShortFilm: true })
+    expect(accepted.spec).toEqual({ ...failed.spec, acceptsShortFilm: true })
   })
 
   it('retries only a release download whose downloader and storage are still enabled [spec: downloads/tasks/retry/retry-takes-over]', async () => {

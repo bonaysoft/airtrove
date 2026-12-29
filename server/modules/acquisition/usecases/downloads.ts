@@ -151,7 +151,7 @@ export async function retryDownload(
   env: Env,
   userId: string,
   id: string,
-  input: { downloaderId?: string } = {},
+  input: { downloaderId?: string; acceptsShortFilm?: boolean } = {},
 ): Promise<DownloadRecord> {
   const current = await ownedDownload(deps, userId, id)
   if (current.status !== 'failed' && current.status !== 'canceled') {
@@ -171,6 +171,7 @@ export async function retryDownload(
   const retryId = generateUuidV7()
   const record = newDownloadRecord({
     ...current,
+    spec: input.acceptsShortFilm ? { ...current.spec, acceptsShortFilm: true } : current.spec,
     id: retryId,
     downloaderId,
     idempotencyKey: `${current.idempotencyKey}:retry:${retryId}`,

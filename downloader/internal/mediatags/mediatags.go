@@ -88,6 +88,8 @@ func readDuration(r io.ReadSeeker) *int64 {
 		if _, err = r.Seek(0, io.SeekStart); err == nil {
 			ms, err = mp4Duration(r, -1)
 		}
+	case string(head[:4]) == "\x1a\x45\xdf\xa3":
+		ms, err = matroskaDuration(r)
 	case head[0] == 0xff && head[1]&0xe0 == 0xe0:
 		ms, err = mp3Duration(r, 0)
 	default:

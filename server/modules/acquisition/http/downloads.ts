@@ -28,7 +28,10 @@ import { localDownloadSecret, prepareLocalDownload } from '../usecases/local-dow
 import type { AcquisitionEnv } from './env'
 import { localDownloadError, localDownloadRepresentation } from './local-downloads'
 
-const retryBodySchema = z.object({ downloaderId: z.string().uuid().optional() })
+const retryBodySchema = z.object({
+  downloaderId: z.string().uuid().optional(),
+  acceptsShortFilm: z.boolean().optional(),
+})
 
 const createSchema = z
   .object({
@@ -163,6 +166,8 @@ export function registerDownloadRoutes(routes: Hono<AcquisitionEnv>) {
       }
       const body = retryBodySchema.safeParse(json)
       if (!body.success) return problem(c, 422, 'validation-error', 'Request validation failed')
+      if (body.data.acceptsShortFilm && !isAdministrator(c))
+        return problem(c, 403, 'forbidden', 'Only an administrator can store a film that is far too short')
       const item = await retryDownload(c.get('deps'), c.env, await managedAs(c), c.req.param('id'), body.data)
       c.header('Location', `${requestOrigin(c)}/api/downloads/${item.id}`)
       return c.json(await representation(c, item), 201)

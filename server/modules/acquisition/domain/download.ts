@@ -17,6 +17,7 @@ export interface DownloadSpec {
   /** [spec: requests/season-share-episodes] */
   episodes?: WantedEpisodes
   sizeBytes?: number
+  acceptsShortFilm?: boolean
 }
 
 export interface DownloadRecord {

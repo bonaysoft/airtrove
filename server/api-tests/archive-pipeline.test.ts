@@ -5,6 +5,7 @@ import type { LeftOutFile } from '@shared/types/acquisition'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectNode } from './node-session'
 import { sessionCookie, sessionInsert } from './sessions'
+import { createAuthedUser } from './storage-node'
 
 const CREDENTIALS_SECRET = '0123456789abcdef0123456789abcdef'
 const RESOURCE_REF_SECRET = 'fedcba9876543210fedcba9876543210'
@@ -242,6 +243,13 @@ describe('archive pipeline', () => {
     expect(another.status).toBe(409)
     expect(another.body).toMatchObject({ type: 'https://app.test/problems/no-matching-files', leftOutFiles: refused })
     expect(another.download.leftOutFiles).toEqual(refused)
+    const member = await createAuthedUser('short-film-member', 'user')
+    const accepted = await apiFetch('/api/downloads/another-download/retries', {
+      cookie: member.cookie,
+      method: 'POST',
+      body: JSON.stringify({ acceptsShortFilm: true }),
+    })
+    expect(accepted.status).toBe(403)
     instance.ws.close(1000, 'done')
   })
 

@@ -501,6 +501,7 @@ export const LEFT_OUT_REASONS = [
   'chapter-gap',
   'chapter-count-mismatch',
   'not-wanted-episode',
+  'far-shorter-than-film',
 ] as const
 
 export type LeftOutReason = (typeof LEFT_OUT_REASONS)[number]
@@ -514,6 +515,8 @@ export interface WantedEpisodes {
 export interface LeftOutFile {
   path: string
   reason: LeftOutReason
+  fileMinutes?: number
+  filmMinutes?: number
 }
 
 export type DownloadTaskStatus = DownloadStatus

@@ -1092,6 +1092,34 @@ describe('download upload usecases', () => {
     expect(upload.objectKey).toBe('media/Movies/Sintel (2010) [tmdbid-1]/Sintel (2010).mkv')
   })
 
+  it('[spec: downloads/tasks/archive/fake-film-refused] fails a fake with both lengths and stores it once an administrator accepts it', async () => {
+    const { deps, getDownload, setDownload, storageGateway } = await createUploadDeps()
+    Object.assign(deps, {
+      mediaSourcesRepo: { findEnabled: async () => null },
+      metadataCloud: { baseUrl: () => 'https://tmdb.example.test', providers: async () => ['tmdb'] },
+      mediaProvider: {
+        details: async () => ({ title: 'Sintel', releaseYear: '2010', aliases: [], runtimeMinutes: 151 }),
+      },
+    })
+    const submit = () =>
+      submitDownloadManifest(deps, SECRET, claims, {
+        downloadId: 'download-1',
+        files: [{ path: 'Sintel.2010.mkv', sizeBytes: 100, fileIdx: 0, durationMs: 1_452_962 }],
+      })
+
+    await expect(submit()).rejects.toBeInstanceOf(NoMatchingFilesError)
+    expect(storageGateway.createMultipartUpload).not.toHaveBeenCalled()
+    expect(getDownload()).toMatchObject({
+      status: 'failed',
+      error:
+        'The video runs 24 minutes, but the film runs 151, so it is probably a fake (/problems/no-matching-files).',
+      leftOutFiles: [{ path: 'Sintel.2010.mkv', reason: 'far-shorter-than-film', fileMinutes: 24, filmMinutes: 151 }],
+    })
+
+    setDownload({ status: 'running', spec: { ...getDownload().spec, acceptsShortFilm: true } })
+    expect(await submit()).toHaveLength(1)
+  })
+
   function manifest(deps: Deps, ...paths: string[]) {
     return submitDownloadManifest(deps, SECRET, claims, {
       downloadId: 'download-1',

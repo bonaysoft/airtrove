@@ -207,6 +207,8 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
   const pause = usePauseDownload()
   const cancel = useCancelNodeTask()
   const paused = task.status === 'paused'
+  const { isAdmin } = useAuth()
+  const fake = task.leftOutFiles.find((file) => file.reason === 'far-shorter-than-film')
 
   function handlePause() {
     pause.mutate(
@@ -221,11 +223,14 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
     )
   }
 
-  function handleRetry() {
-    retry.mutate(task.id, {
-      onSuccess: () => toast.success(t('downloadRetried')),
-      onError: (error) => toast.error(downloadActionError(error, t('downloadRetryFailed'), t)),
-    })
+  function handleRetry(acceptsShortFilm = false) {
+    retry.mutate(
+      { id: task.id, acceptsShortFilm },
+      {
+        onSuccess: () => toast.success(t('downloadRetried')),
+        onError: (error) => toast.error(downloadActionError(error, t('downloadRetryFailed'), t)),
+      },
+    )
   }
 
   function handleCancel() {
@@ -326,6 +331,18 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
         ) : null}
         {ended ? (
           <div className="absolute right-3 bottom-5 z-10 flex gap-2 sm:right-5">
+            {fake && isAdmin ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="rounded-full shadow-lg"
+                disabled={retry.isPending || remove.isPending}
+                onClick={() => handleRetry(true)}
+              >
+                {t('downloadStoreAnyway')}
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="sm"
@@ -344,7 +361,7 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
               className="gap-1.5 rounded-full shadow-lg"
               aria-label={t('retryDownloadTitle', { title: displayTitle })}
               disabled={retry.isPending || remove.isPending}
-              onClick={handleRetry}
+              onClick={() => handleRetry()}
             >
               {retry.isPending ? (
                 <LoaderCircle className="size-3.5 animate-spin" />
@@ -359,7 +376,9 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
           <h2 className="line-clamp-2 text-balance font-semibold text-xl leading-tight drop-shadow">{displayTitle}</h2>
           {ended && task.errorMessage ? (
             <p className="mt-2 line-clamp-2 max-w-md text-danger text-sm leading-5" title={task.errorMessage}>
-              {failureText(task.failureCode, task.errorMessage, t)}
+              {fake
+                ? t('downloadProbablyFake', { file: fake.fileMinutes, film: fake.filmMinutes })
+                : failureText(task.failureCode, task.errorMessage, t)}
             </p>
           ) : task.status === 'queued' && task.queueReason ? (
             <p className="mt-2 line-clamp-2 max-w-md text-in-flight text-sm leading-5">

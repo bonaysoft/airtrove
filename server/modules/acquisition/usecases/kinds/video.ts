@@ -30,6 +30,7 @@ export function createVideoAcquisitionKind(library: LibraryKind, titleCard: Titl
             title: details.englishTitle || details.title,
             year: Number(details.releaseYear) || null,
             titles: uniqueStrings([details.title, details.originalTitle, details.englishTitle, ...details.aliases]),
+            runtimeMinutes: subject.spec.acceptsShortFilm ? null : details.runtimeMinutes,
           }),
           () => ({ title: releaseTitle || subject.id, year: null, titles: [] }),
         )

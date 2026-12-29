@@ -2066,6 +2066,7 @@ function schemas() {
             status: nullableString,
             homepage: { type: ['string', 'null'], format: 'uri' },
             runtime: nullableString,
+            runtimeMinutes: { type: 'integer', minimum: 1, description: 'Absent when the length is not known.' },
             language: nullableString,
             country: nullableString,
             director: nullableString,
@@ -4597,6 +4598,11 @@ function schemas() {
           format: 'uuid',
           description: 'Another enabled downloader to run the download on.',
         },
+        acceptsShortFilm: {
+          type: 'boolean',
+          description:
+            'Administrators only. Stores the film even when its file runs less than half as long as the film.',
+        },
       },
     },
     HostedAttachment: {
@@ -5320,6 +5326,16 @@ function schemas() {
       properties: {
         path: { type: 'string', description: 'The path the node reported, inside the download.' },
         reason: { type: 'string', enum: [...LEFT_OUT_REASONS] },
+        fileMinutes: {
+          type: 'integer',
+          minimum: 0,
+          description: 'How long the video runs, for `far-shorter-than-film`.',
+        },
+        filmMinutes: {
+          type: 'integer',
+          minimum: 1,
+          description: 'How long the film runs, for `far-shorter-than-film`.',
+        },
       },
     },
     NoMatchingFilesProblem: {

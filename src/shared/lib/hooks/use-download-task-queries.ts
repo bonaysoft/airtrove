@@ -101,7 +101,8 @@ export function useClearCompletedDownloads() {
 export function useRetryDownload() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) => retryDownloadTask(id),
+    mutationFn: ({ id, acceptsShortFilm }: { id: string; acceptsShortFilm?: boolean }) =>
+      retryDownloadTask(id, acceptsShortFilm ? { acceptsShortFilm } : {}),
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.downloadTasksRoot }),
   })
 }

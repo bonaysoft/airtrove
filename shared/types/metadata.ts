@@ -508,6 +508,7 @@ export interface MediaDetails extends MediaSearchItem {
   status: string | null
   homepage: string | null
   runtime: string | null
+  runtimeMinutes?: number
   language: string | null
   country: string | null
   director: string | null

@@ -1480,7 +1480,9 @@ function toMediaDetails(
     tagline: (originalTranslation?.data?.tagline ?? item.tagline)?.trim() || null,
     status: item.status ?? null,
     homepage: (originalTranslation?.data?.homepage ?? item.homepage)?.trim() || null,
-    runtime: typeof runtimeMinutes === 'number' && runtimeMinutes > 0 ? formatRuntime(runtimeMinutes) : null,
+    ...(typeof runtimeMinutes === 'number' && runtimeMinutes > 0
+      ? { runtime: formatRuntime(runtimeMinutes), runtimeMinutes }
+      : { runtime: null }),
     language: item.original_language?.toUpperCase() ?? null,
     country: item.production_countries?.[0]?.name ?? item.origin_country?.[0] ?? null,
     director: directors[0] ?? null,
