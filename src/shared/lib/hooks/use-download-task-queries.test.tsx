@@ -141,6 +141,8 @@ function task(status: DownloadSummary['status']): DownloadSummary {
     seeders: null,
     failureCode: null,
     errorMessage: null,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    completedAt: null,
     leftOutFiles: [],
   }
 }

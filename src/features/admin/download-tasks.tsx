@@ -15,7 +15,8 @@ import { AdminGlyph } from '@/features/admin/admin-glyphs'
 import { nodeName, taskName } from '@/features/admin/admin-nodes'
 import { adminButtonClass, adminButtonLightClass, spokenDay } from '@/features/admin/admin-ui'
 import { listMembers } from '@/shared/api'
-import { downloadActionError, failureText } from '@/shared/lib/download-labels'
+import { downloadActionError } from '@/shared/lib/download-labels'
+import { downloadNote, failureMessage, failureReason } from '@/shared/lib/download-outcome'
 import { episodeWatchPath } from '@/shared/lib/episode-play'
 import { formatSize } from '@/shared/lib/format-size'
 import { useDownloaders } from '@/shared/lib/hooks/use-downloader-queries'
@@ -39,6 +40,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
+import { LeftOutFileList } from '@/shared/ui/left-out-files'
 import { Sheet, SheetContent, SheetTitle } from '@/shared/ui/sheet'
 import {
   sizeLabel,
@@ -48,6 +50,7 @@ import {
   TransferRow,
   TransferSkeleton,
   TransferSpeeds,
+  TransferStatus,
   transferListClass,
 } from '@/shared/ui/transfer-row'
 
@@ -213,25 +216,10 @@ function TaskRow({ task, onOpen }: { task: AdminDownloadTask; onOpen: () => void
       meta={[task.request?.grade, sizeLabel(task.totalBytes), task.downloaderName]}
       work={task.work}
       onOpen={onOpen}
-      outcomeHint={task.error ?? undefined}
-      outcome={
-        task.status === 'canceled'
-          ? t('nodeTaskStatus_canceled')
-          : group === 'failed'
-            ? (failureText(task.failureCode, task.error, t) ?? t('nodeTaskStatus_failed'))
-            : group === 'completed'
-              ? spokenDay(task.completedAt ?? task.updatedAt, t, i18n.language)
-              : null
-      }
+      still
+      note={downloadNote(task, task.error, spokenDay(task.completedAt ?? task.updatedAt, t, i18n.language), t)}
     />
   )
-}
-
-const STATUS_TONE: Record<DownloadTaskGroup, string> = {
-  active: 'text-in-flight',
-  queued: 'text-ink-3',
-  completed: 'text-ready',
-  failed: 'text-danger',
 }
 
 function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
@@ -244,14 +232,6 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
   const group = downloadTaskGroup(task.status)
   const node = nodes.find((item) => item.id === task.downloaderId)
   const meta = [task.request?.grade, task.totalBytes ? formatSize(task.totalBytes) : null].filter(Boolean).join(' · ')
-  const statusKey =
-    group === 'active'
-      ? task.status === 'paused' || task.status === 'pausing'
-        ? 'paused'
-        : 'active'
-      : group === 'failed' && task.status === 'canceled'
-        ? 'canceled'
-        : group
   return (
     <div className="flex flex-col gap-4">
       <div className="flex gap-3 pr-10">
@@ -259,7 +239,7 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
         <div className="min-w-0">
           <h3 className="font-semibold text-[15px] text-ink leading-5 wrap-anywhere">{taskName(task)}</h3>
           <p className="mt-0.5 text-[12px] text-ink-3">
-            <span className={STATUS_TONE[group]}>{t(`nodeTaskStatus_${statusKey}`)}</span>
+            <TransferStatus task={task} />
             {meta ? ` · ${meta}` : null}
           </p>
           <p className="mt-0.5 text-[12px] text-ink-3">
@@ -281,11 +261,7 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
           </div>
         </div>
       ) : null}
-      {task.error ? (
-        <p className="text-[13px] text-danger" title={task.error}>
-          {failureText(task.failureCode, task.error, t)}
-        </p>
-      ) : null}
+      <FailureDetail task={task} />
       <dl className="grid grid-cols-[84px_minmax(0,1fr)] gap-x-3 gap-y-2 text-[13px]">
         <Row label={t('nodeTaskRelease')}>
           <code className="font-medium font-mono text-[12px]">{task.name}</code>
@@ -334,6 +310,34 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
       {task.live && task.live.seeders !== null ? <LivePeers live={task.live} /> : null}
       <TaskActions task={task} />
     </div>
+  )
+}
+
+function FailureDetail({ task }: { task: AdminDownloadTask }) {
+  const { t } = useTranslation()
+  if (downloadTaskGroup(task.status) === 'completed') return null
+  const reason = failureReason(task, task.error, t)
+  const message = failureMessage(task.error)
+  if (!reason && task.leftOutFiles.length === 0) return null
+  return (
+    <section aria-label={t('downloadReason')} className="rounded-xl bg-glass p-3 text-[13px]">
+      <h5 className="font-semibold text-[12px] text-ink-3">{t('downloadReason')}</h5>
+      {reason ? <p className="mt-1 wrap-anywhere text-ink">{reason}</p> : null}
+      {message && message !== reason ? (
+        <>
+          <h5 className="mt-2.5 font-semibold text-[12px] text-ink-3">{t('downloadOriginalMessage')}</h5>
+          <p className="mt-1 max-h-40 overflow-y-auto wrap-anywhere font-mono text-[11px] text-ink-2 leading-4">
+            {message}
+          </p>
+        </>
+      ) : null}
+      {task.leftOutFiles.length > 0 ? (
+        <>
+          <h5 className="mt-2.5 font-semibold text-[12px] text-ink-3">{t('downloadLeftOutTitle')}</h5>
+          <LeftOutFileList files={task.leftOutFiles} />
+        </>
+      ) : null}
+    </section>
   )
 }
 

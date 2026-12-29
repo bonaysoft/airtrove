@@ -1,9 +1,10 @@
 import { downloadTaskGroup } from '@shared/download-task-groups'
 import type { DownloadTaskStatus, DownloadWork } from '@shared/types/acquisition'
-import { ArrowDown, ArrowUp, BookOpen, Clapperboard, Disc3 } from 'lucide-react'
+import { ArrowDown, ArrowUp, BookOpen, ChevronDown, Clapperboard, Disc3 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { peersLabel } from '@/shared/lib/download-labels'
+import { downloadStatusText } from '@/shared/lib/download-outcome'
 import { formatSize, formatSizeOf, formatSpeed } from '@/shared/lib/format-size'
 import { minutesLeft, transferPercent } from '@/shared/lib/transfer'
 import { cn } from '@/shared/lib/utils'
@@ -121,7 +122,7 @@ export function TransferProgress({ task, name }: { task: TransferTask; name: str
 
 function CurrentSpeed({ task }: { task: TransferTask }) {
   const { t } = useTranslation()
-  if (task.status !== 'running') return <span className="text-ink-3">{t(`downloadStatus_${task.status}`)}</span>
+  if (task.status !== 'running') return <span className="text-ink-3">{downloadStatusText(task, t)}</span>
   const uploading = task.stage === 'uploading'
   return (
     <TransferSpeeds
@@ -131,15 +132,43 @@ function CurrentSpeed({ task }: { task: TransferTask }) {
   )
 }
 
-const OUTCOME_TONE = { active: 'text-ink-3', queued: 'text-ink-3', completed: 'text-ink-3', failed: 'text-danger' }
+const GROUP_TONE = { active: 'text-in-flight', queued: 'text-ink-3', completed: 'text-ready', failed: 'text-danger' }
+
+// [spec: downloads/tasks/showing/status-apart-from-reason]
+export function TransferStatus({ task }: { task: Pick<TransferTask, 'status' | 'stage'> }) {
+  const { t } = useTranslation()
+  const tone = task.status === 'canceled' ? 'text-ink-3' : GROUP_TONE[downloadTaskGroup(task.status)]
+  return <span className={tone}>{downloadStatusText(task, t)}</span>
+}
+
+function TransferNote({ note, message }: { note: string; message: string | null }) {
+  const { t } = useTranslation()
+  if (!message || message === note) return <p className="line-clamp-2 wrap-anywhere">{note}</p>
+  return (
+    <details className="group">
+      <summary
+        title={t('downloadOriginalMessage')}
+        className="flex cursor-pointer list-none items-start gap-1 [&::-webkit-details-marker]:hidden"
+      >
+        <span className="line-clamp-2 min-w-0 wrap-anywhere">{note}</span>
+        <ChevronDown
+          aria-hidden="true"
+          className="mt-0.5 size-3 shrink-0 text-ink-3 transition-transform group-open:rotate-180"
+        />
+      </summary>
+      <p className="mt-1 wrap-anywhere font-mono text-[11px] text-ink-3">{message}</p>
+    </details>
+  )
+}
 
 export function TransferRow({
   task,
   title,
   meta,
   work,
-  outcome,
-  outcomeHint,
+  still = false,
+  note = null,
+  message = null,
   actions,
   onOpen,
 }: {
@@ -147,13 +176,14 @@ export function TransferRow({
   title: string
   meta: ReadonlyArray<string | null | undefined>
   work: Work
-  outcome?: string | null
-  outcomeHint?: string
+  still?: boolean
+  note?: string | null
+  message?: string | null
   actions?: ReactNode
   onOpen?: () => void
 }) {
   const { t } = useTranslation()
-  const moving = outcome === undefined
+  const moving = !still
   const titleClass = 'block max-w-full truncate text-left font-semibold text-[14px] text-ink leading-5'
   return (
     <li
@@ -206,16 +236,21 @@ export function TransferRow({
         </>
       ) : (
         <>
-          <p
-            title={outcomeHint ?? outcome ?? undefined}
-            className={cn(
-              'line-clamp-2 text-[12px] leading-4 @max-[640px]:col-span-2 @max-[640px]:col-start-2 @max-[640px]:row-start-2 @max-[640px]:empty:hidden @min-[640px]:col-span-2 @min-[640px]:text-right',
-              OUTCOME_TONE[downloadTaskGroup(task.status)],
-            )}
-          >
-            {outcome}
-          </p>
-          {actions === undefined ? null : <span className="relative z-10 flex justify-end gap-1">{actions}</span>}
+          <div className="flex gap-2 @max-[640px]:col-span-2 @max-[640px]:col-start-2 @max-[640px]:row-start-2 @min-[640px]:contents">
+            <span className="shrink-0 text-[12px] leading-4 @min-[640px]:col-start-4 @min-[640px]:row-start-1 @min-[640px]:text-right">
+              <TransferStatus task={task} />
+            </span>
+            {note ? (
+              <div className="min-w-0 text-[12px] text-ink-2 leading-4 @min-[640px]:col-start-3 @min-[640px]:row-start-1">
+                <TransferNote note={note} message={message} />
+              </div>
+            ) : null}
+          </div>
+          {actions === undefined ? null : (
+            <span className="relative z-10 flex justify-end gap-1 @min-[640px]:col-start-5 @min-[640px]:row-start-1">
+              {actions}
+            </span>
+          )}
         </>
       )}
     </li>

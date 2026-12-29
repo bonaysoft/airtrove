@@ -346,12 +346,50 @@ describe('a download whose node named why it failed', () => {
     renderApp('/downloads')
 
     const reason = await screen.findByText('The download stalled: no new data arrived for a long time.')
-    expect(reason).toHaveAttribute('title', 'download: torrent stalled: no new bytes for 6h0m0s')
-    expect(screen.queryByText('download: torrent stalled: no new bytes for 6h0m0s')).toBeNull()
+    const message = screen.getByText('download: torrent stalled: no new bytes for 6h0m0s')
+    expect(message).not.toBeVisible()
+    fireEvent.click(reason)
+    expect(message).toBeVisible()
 
     await i18n.changeLanguage('zh-CN')
     expect(await screen.findByText('下载停滞：很长时间没有收到任何新数据。')).toBeInTheDocument()
     await i18n.changeLanguage('en-US')
+  })
+})
+
+describe('a download’s status and the reason for it', () => {
+  it('shows every ended or waiting download’s status in one place and its reason beside it [spec: downloads/tasks/showing/status-apart-from-reason]', async () => {
+    const taken =
+      'upload: submit manifest failed with HTTP 502: {"type":"<url> upstream service is unavailable","status":502,"detail":"There is already a different file at this location."}'
+    server.use(
+      http.get('/api/downloads', () =>
+        HttpResponse.json({
+          items: [
+            download('Taken', { status: 'failed', stage: null, error: taken, failureCode: 'storage-rejected' }),
+            download('Dropped', { status: 'canceled', stage: null, error: 'Canceled by user.' }),
+            download('Waiting', { status: 'queued', stage: null, queueReason: 'pending' }),
+            download('Done', { status: 'completed', stage: null, completedAt: new Date().toISOString() }),
+          ],
+          pagination: { page: 1, pageSize: 20, totalItems: 4, totalPages: 1 },
+        }),
+      ),
+    )
+    renderApp('/downloads')
+
+    const taking = await screen.findByRole('listitem', { name: 'Taken' })
+    expect(within(taking).getByText('Failed')).toBeInTheDocument()
+    expect(
+      within(taking).getByText('The storage already has a different file in that place, which was kept.'),
+    ).toBeInTheDocument()
+    expect(within(taking).getByText(taken)).not.toBeVisible()
+    const dropped = screen.getByRole('listitem', { name: 'Dropped' })
+    expect(within(dropped).getByText('Canceled')).toBeInTheDocument()
+    expect(within(dropped).queryByText('Canceled by user.')).toBeNull()
+    const waiting = screen.getByRole('listitem', { name: 'Waiting' })
+    expect(within(waiting).getByText('Queued')).toBeInTheDocument()
+    const done = screen.getByRole('listitem', { name: 'Done' })
+    expect(within(done).getByText('Completed')).toBeInTheDocument()
+    expect(within(done).getByText('today')).toBeInTheDocument()
   })
 })
 

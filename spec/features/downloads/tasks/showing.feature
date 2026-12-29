@@ -9,11 +9,21 @@ Feature: Showing a download
     Then the status uses the member's selected language
 
 
+  @downloads/tasks/showing/status-apart-from-reason @web
+  Scenario: A download shows its status apart from the reason for it
+    Given downloads that are queued, finished, failed and canceled
+    When a member looks at them on the Downloads page, or an administrator under Admin › Downloads › Tasks or in a task's details
+    Then each shows its status in the same words in every place
+    And the reason a download failed or waits stands beside its status, never in place of it
+    And a download a member canceled shows no error
+
+
   @downloads/tasks/showing/details @web
   Scenario: A download's details show its release, transfer, storage and files
     Given running and failed downloads under Admin › Downloads › Tasks
     When an administrator opens one
     Then it shows the release name, its pieces, source, node, transfer speeds, where it is stored and its files
+    And for a failed download, which of its files were left out and why
     And they can cancel a running or queued download from there
 
 

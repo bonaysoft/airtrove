@@ -210,6 +210,7 @@ async function describeTasks(
       pausable: pausable(record, downloaderKinds.get(record.downloaderId)),
       error: record.error,
       failureCode: record.failureCode,
+      leftOutFiles: record.leftOutFiles,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       completedAt: record.completedAt,

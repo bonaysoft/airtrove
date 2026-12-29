@@ -148,6 +148,10 @@ describe('Admin › Downloads (node tasks)', () => {
     await env.DB.prepare('UPDATE downloads SET request_id = ?, for_user_id = ?, indexer_id = ? WHERE id = ?')
       .bind(requestId, mum.userId, indexerId, done)
       .run()
+    const leftOutFiles = [{ path: 'sample.mkv', reason: 'junk' }]
+    await env.DB.prepare('UPDATE downloads SET left_out_files_json = ? WHERE id = ?')
+      .bind(JSON.stringify(leftOutFiles), failed)
+      .run()
 
     const all = await api('/api/node-tasks', admin)
     expect(all.status).toBe(200)
@@ -179,7 +183,14 @@ describe('Admin › Downloads (node tasks)', () => {
     expect(onNas.counts).toEqual({ all: 3, active: 1, queued: 0, completed: 1, failed: 1 })
 
     const detail = (await (await api(`/api/node-tasks/${failed}`, admin)).json()) as AdminDownloadTaskDetails
-    expect(detail).toMatchObject({ id: failed, infoHash: 'b3f1c2', pieces: null, files: [], storage: null })
+    expect(detail).toMatchObject({
+      id: failed,
+      leftOutFiles,
+      infoHash: 'b3f1c2',
+      pieces: null,
+      files: [],
+      storage: null,
+    })
     expect((await api(`/api/node-tasks/${crypto.randomUUID()}`, admin)).status).toBe(404)
 
     const downloaders = (await (await api('/api/downloaders', admin)).json()) as { items: DownloaderSummary[] }
