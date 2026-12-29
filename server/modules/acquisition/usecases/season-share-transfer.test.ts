@@ -260,7 +260,7 @@ describe('a whole-season share [spec: requests/season-share-episodes]', () => {
     vi.mocked(instantTransferFromDigest).mockImplementation(async (_deps, _secret, call) =>
       call.objectKey.includes('S01E03')
         ? { kind: 'miss' }
-        : { kind: 'hit', objectKey: call.objectKey, resultEtag: 'e' },
+        : { kind: 'hit', objectKey: call.objectKey, resultEtag: 'e', saved: null },
     )
     const deps = {
       ...makeDeps(memory.repo, vi.fn(), published),

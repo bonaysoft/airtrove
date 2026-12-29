@@ -6,6 +6,7 @@ import {
   type ContentDigest,
   type CopyProgress,
   copiesLookedUpShares,
+  type InstantTransferOutcome,
   instantFromDigests,
   instantTransferFromDigest,
   libraryRoot,
@@ -24,10 +25,12 @@ import type { ArchivePlacement, DownloadedFile } from './archive'
 import { normalizePath, planArchive } from './archive'
 import type { Deps } from './deps'
 import { downloadArchivedOf } from './download-events'
+import { refusedOnceSaved } from './fake-films'
 import { archiveSubject } from './kinds'
-import { copyLookedUp, type LookedUpCopy, type LookedUpFile, savedFileRejected } from './looked-up-copy'
+import { copyLookedUp, type LookedUpFile, rejectSavedFiles, savedFileRejected } from './looked-up-copy'
 import { lookUpShareFile } from './share-lookup'
 import {
+  fakeShare,
   ShareTransferError,
   ShareTransferPartialError,
   type ShareTransferResult,
@@ -43,6 +46,7 @@ export interface ShareDigestCopyInput {
   sourceStorageId: string
   /** [spec: requests/season-share-episodes] */
   episodes?: WantedEpisodes
+  acceptsShortFilm?: boolean
 }
 
 /** [spec: requests/cross-disk-instant] [spec: requests/share-digest-trust] */
@@ -118,7 +122,11 @@ export async function copyShareByDigests(
   const work = await archiveSubject(
     deps.mediaKinds.acquisition,
     deps,
-    { id: record.id, resourceKey: input.mediaKey, spec: { title: release.title, ...(episodes ? { episodes } : {}) } },
+    {
+      id: record.id,
+      resourceKey: input.mediaKey,
+      spec: { title: release.title, acceptsShortFilm: input.acceptsShortFilm, ...(episodes ? { episodes } : {}) },
+    },
     target.config.options.directories,
   )
   const downloaded: DownloadedFile[] = files.map((file, fileIdx) => ({
@@ -166,7 +174,11 @@ export async function copyShareByDigests(
   const keys = shareLookupKeys(sourceGateway)
   const lookUp = async (file: ShareFile): Promise<LookedUpFile | null> =>
     looksUp ? lookUpShareFile(deps, { transferId, file, keys, target: targetGateway }) : null
-  const copy = (placement: ArchivePlacement, file: ShareFile, found: LookedUpFile | null): Promise<LookedUpCopy> => {
+  const copy = (
+    placement: ArchivePlacement,
+    file: ShareFile,
+    found: LookedUpFile | null,
+  ): Promise<InstantTransferOutcome> => {
     const copied = {
       storageId: input.targetStorageId,
       objectKey: keyOf(placement),
@@ -224,6 +236,7 @@ export async function copyShareByDigests(
     return { transferId: record.id, episodeNumbers: done }
   }
 
+  const savedNow = new Map<string, SavedFile>()
   const savedHere = new Map<string, SavedFile>()
   // [spec: downloads/hash-cache/shares/looked-up-part-missing]
   const undoLookedUp = async () => {
@@ -259,11 +272,31 @@ export async function copyShareByDigests(
     const outcome = await copy(placement, source, found)
     if (outcome.kind === 'refused') return stop('refused', 'The target drive refused the copy.')
     if (outcome.kind === 'miss') return stop('not-on-target', 'The target drive does not hold this content.')
-    if (outcome.saved) savedHere.set(keyOf(placement), outcome.saved)
+    if (outcome.saved) {
+      savedNow.set(keyOf(placement), outcome.saved)
+      if (found) savedHere.set(keyOf(placement), outcome.saved)
+    }
     await confirm(keyOf(placement), outcome.resultEtag ?? keyOf(placement))
   }
 
   if (!record.filedAt) {
+    const refused = await refusedOnceSaved({
+      gateway: targetGateway,
+      config: target.config,
+      work,
+      placements,
+      directories: target.config.options.directories,
+      keyOf,
+    })
+    if (refused) {
+      if (await rejectSavedFiles(deps, targetGateway, [...savedNow.values()])) {
+        const kept = Object.fromEntries(Object.entries(progress).filter(([key]) => !savedNow.has(key)))
+        const cleared = await repo.saveProgress(record.id, kept, updatedAt)
+        if (!cleared) throw new StaleWriteError()
+        updatedAt = cleared.updatedAt
+      }
+      throw await fakeShare(deps, { ...record, updatedAt }, release, refused)
+    }
     for (const placement of placements) await file(placement)
     const completed = await repo.complete(record.id, Date.now(), updatedAt)
     if (!completed) throw new StaleWriteError()

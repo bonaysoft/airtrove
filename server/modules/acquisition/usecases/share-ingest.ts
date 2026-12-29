@@ -13,6 +13,7 @@ import type {
 import type { DownloadRecord, ShareTransferRecord } from '../ports'
 import type { Deps } from './deps'
 import { ingestCapabilities } from './ingest-capabilities'
+import { releaseKey } from './release-refusals'
 import { copyShareByDigests } from './share-digest-copy'
 import {
   ShareTransferError,
@@ -47,6 +48,7 @@ export interface ShareIngestInput {
   requestId: string | null
   indexerId: string | null
   episodes?: WantedEpisodes
+  acceptsShortFilm?: boolean
 }
 
 export interface ShareIngestResult extends ShareTransferResult {
@@ -69,6 +71,7 @@ export async function ingestShare(deps: Deps, env: Env, input: ShareIngestInput)
     release,
     targetStorageId: storage.id,
     ...(input.episodes ? { episodes: input.episodes } : {}),
+    ...(input.acceptsShortFilm ? { acceptsShortFilm: true } : {}),
   }
   if (action === 'transfer') {
     return { action, ...(await transferShareRelease(deps, env.connectorCredentialsSecret, target)) }
@@ -104,6 +107,11 @@ export async function ingestChosenShare(deps: Deps, env: Env, input: ChosenShare
     const record = await deps.shareTransfersRepo?.findForRelease(input.requestId, release.id, input.storageId)
     return new IngestAttemptFailedError(record?.error ?? fallback, record?.errorDetail ?? undefined)
   }
+  // [spec: indexing/releases/fake-share-chosen-again]
+  const work = { mediaKey: input.mediaKey, requestId: null }
+  const key = releaseKey(release)
+  const refusals = await deps.releaseRefusalsRepo.listFor(work, Date.now())
+  const isKnownFake = refusals.some((refusal) => refusal.releaseKey === key && refusal.fake !== null)
   let result: ShareIngestResult | null
   try {
     result = await ingestShare(deps, env, {
@@ -112,6 +120,7 @@ export async function ingestChosenShare(deps: Deps, env: Env, input: ChosenShare
       mediaKey: input.mediaKey,
       requestId: input.requestId,
       indexerId: null,
+      acceptsShortFilm: isKnownFake,
     })
   } catch (error) {
     if (
@@ -125,6 +134,7 @@ export async function ingestChosenShare(deps: Deps, env: Env, input: ChosenShare
   }
   // [spec: requests/manual-ingest-attempts]
   if (!result) throw await failed('not-on-target')
+  if (isKnownFake) await deps.releaseRefusalsRepo.forgetFake({ mediaKey: input.mediaKey, releaseKey: key })
   const record = await deps.shareTransfersRepo?.findById(result.transferId)
   if (!record) throw new ResourceNotFoundError('Transfer not found.')
   return transferAttempt(record, storage)

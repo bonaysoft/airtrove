@@ -1374,6 +1374,17 @@ function ReleaseRow({
       <CardContent className="min-w-0 px-4 py-3">
         <div className="min-w-0 space-y-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {item.probableFake ? (
+              <ReleaseTag
+                className="border-destructive/30 bg-destructive/10 font-semibold text-destructive"
+                tooltip={t('releaseProbablyFakeTooltip', {
+                  file: item.probableFake.fileMinutes,
+                  film: item.probableFake.filmMinutes,
+                })}
+              >
+                {t('releaseProbablyFake')}
+              </ReleaseTag>
+            ) : null}
             <ReleaseQualityTags analysis={analysis} />
             <ReleaseSpecTags analysis={analysis} />
             {tab === 'matches' && verdict?.browserPlayable ? (

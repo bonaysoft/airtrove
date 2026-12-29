@@ -31,6 +31,7 @@ const OWN_TABLES = [
   'indexers',
   'indexer_checks',
   'release_searches',
+  'release_refusals',
   'downloaders',
   'downloader_nodes',
   'downloader_join_codes',

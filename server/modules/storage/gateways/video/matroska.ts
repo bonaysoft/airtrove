@@ -8,6 +8,9 @@ const ID_SEEK_HEAD = 0x114d9b74
 const ID_SEEK = 0x4dbb
 const ID_SEEK_ID = 0x53ab
 const ID_SEEK_POSITION = 0x53ac
+const ID_INFO = 0x1549a966
+const ID_TIMESTAMP_SCALE = 0x2ad7b1
+const ID_DURATION = 0x4489
 const ID_TRACKS = 0x1654ae6b
 const ID_TRACK_ENTRY = 0xae
 const ID_TRACK_TYPE = 0x83
@@ -248,4 +251,45 @@ export async function readMatroska(file: RangeSample): Promise<EmbeddedTrack[] |
     offset = child.next
   }
   return null
+}
+
+const DEFAULT_TIMESTAMP_SCALE = 1_000_000
+
+export async function readMatroskaLength(file: RangeSample): Promise<number | null> {
+  const ebml = await headerAt(file, 0, file.size)
+  if (ebml?.id !== ID_EBML || ebml.next === null) return null
+  const segment = await headerAt(file, ebml.next, file.size)
+  if (segment?.id !== ID_SEGMENT) return null
+  const end = segment.next ?? file.size
+  let offset: number | null = segment.start
+  while (offset !== null && offset < end) {
+    const child = await headerAt(file, offset, end)
+    if (!child || child.id === ID_CLUSTER) return null
+    if (child.id === ID_INFO) return segmentLength(file, child)
+    offset = child.next
+  }
+  return null
+}
+
+async function segmentLength(file: RangeSample, info: Element): Promise<number | null> {
+  if (info.next === null) return null
+  let scale = DEFAULT_TIMESTAMP_SCALE
+  let ticks: number | null = null
+  let offset = info.start
+  while (offset < info.next) {
+    const child = await headerAt(file, offset, info.next)
+    if (!child || child.next === null) return null
+    if (child.id === ID_TIMESTAMP_SCALE) {
+      const value = await uintAt(file, child)
+      if (value === null) return null
+      scale = value
+    } else if (child.id === ID_DURATION) {
+      const data = child.size === 4 || child.size === 8 ? await file.read(child.start, child.size) : undefined
+      if (!data) return null
+      ticks = data.length === 4 ? data.readFloatBE() : data.readDoubleBE()
+    }
+    offset = child.next
+  }
+  const lengthMs = ((ticks ?? 0) * scale) / 1e6
+  return Number.isFinite(lengthMs) && lengthMs > 0 ? Math.round(lengthMs) : null
 }

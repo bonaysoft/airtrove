@@ -35,9 +35,9 @@ import {
   requireDownloadUploadsRepo,
 } from './archived-files'
 import type { Deps } from './deps'
-import { downloadFailedOf } from './download-events'
 import { type DownloadUploadTokenClaims, UploadTokenScopeMismatchError } from './download-upload-token'
 import { archiveSubject } from './kinds'
+import { failDownloadOnRefusal } from './refused-downloads'
 import { type GrantScope, relayGrants, verifyRelayedParts } from './upload-relay'
 
 const DEFAULT_PART_SIZE_BYTES = 8 * 1024 * 1024
@@ -158,7 +158,7 @@ async function archiveManifest(
   const { placements, leftOut } = planArchive(input.files, work, directories)
   await deps.downloadsRepo.recordLeftOutFiles(download.id, leftOut)
   if (placements.length === 0) {
-    await failDownloadOnRefusal(deps, claims.userId, download.id, uploadsRepo, leftOut)
+    await failDownloadOnRefusal(deps, download, leftOut)
     throw new NoMatchingFilesError(leftOut)
   }
   const ticketed = input.uploadTicket
@@ -463,35 +463,6 @@ export async function completeDownloadUpload(
   await completeDownloadIfArchived(deps, claims.userId, download.id, storage.bucket, now)
 
   return { session: toSession(updatedUpload), created: true }
-}
-
-function refusalOf(leftOut: LeftOutFile[]): string {
-  const short = leftOut.find(({ reason }) => reason === 'far-shorter-than-film')
-  return short
-    ? `The video runs ${short.fileMinutes} minutes, but the film runs ${short.filmMinutes}, so it is probably a fake`
-    : 'No files in this download match the requested work'
-}
-
-// ! End the download on the Worker: the agent's task.failed can be lost on a reconnect.
-// ! A refusal is only terminal before anything uploaded, so a refused replay keeps the download retryable.
-async function failDownloadOnRefusal(
-  deps: Deps,
-  userId: string,
-  downloadId: string,
-  uploadsRepo: NonNullable<Deps['downloadUploadsRepo']>,
-  leftOut: LeftOutFile[],
-): Promise<void> {
-  const current = await deps.downloadsRepo.get(userId, downloadId)
-  if (!current || ENDED_STATUSES.includes(current.status)) return
-  const uploads = await uploadsRepo.listByDownload(downloadId)
-  if (uploads.some((upload) => upload.status !== 'canceled')) return
-  const failed = await deps.downloadsRepo.update(userId, current.id, current.updatedAt, {
-    status: 'failed',
-    error: `${refusalOf(leftOut)} (/problems/no-matching-files).`,
-    downloadBps: 0,
-    storageUploadBps: 0,
-  })
-  if (failed) await deps.events.publish(downloadFailedOf(failed))
 }
 
 export async function cancelDownloadUpload(

@@ -6,6 +6,7 @@ import {
   IndexerNotConfiguredError,
   NoDownloaderSetUpError,
   probeEnabledIndexers,
+  rememberRefusedRelease,
   ShareTransferError,
   ShareTransferPartialError,
   StorageFullError,
@@ -26,6 +27,7 @@ import { mobileStorageGateway } from '@server/modules/storage/gateways/drives/mo
 import { bookWork } from '@server/test-support/composed-books'
 import { memoryItemCards } from '@server/test-support/item-cards'
 import { testMediaKinds } from '@server/test-support/media-kinds'
+import { memoryReleaseRefusals } from '@server/test-support/memory-release-refusals'
 import { plainlyRequested } from '@server/test-support/requested-items'
 import { hashCacheSettings, proSiteSettings } from '@server/test-support/site-settings'
 import { DEFAULT_FULFILMENT_RULES, RETRY_INTERVAL_MS } from '@shared/fulfilment-rules'
@@ -43,7 +45,6 @@ import {
   completeRequestOfTransferredFile,
   fulfilDueRequests,
   fulfilRequest,
-  REFUSAL_PASSES_OVER_MS,
   reopenRequestOfRemovedFile,
   resumeRequestsWithoutDownloader,
   retryFulfilment,
@@ -419,9 +420,19 @@ function createDeps(
       findById: vi.fn(async (id: string) => downloads.find((download) => download.id === id) ?? null),
     },
     siteSettings: proSiteSettings(),
+    releaseRefusalsRepo: memoryReleaseRefusals(),
     mediaKinds: plainlyRequested(),
   } as unknown as Deps
   return { deps, put, record, patch, libraryCatalog, checks, searches, downloads, requestsRepo }
+}
+
+async function rememberRefusals(deps: Deps, requestId = 'request-1') {
+  for (const download of await deps.downloadsRepo.listForRequest(requestId)) {
+    const unset = { leftOutFiles: [], resourceRef: '', resourceKey: '', spec: {}, updatedAt: RECENT }
+    const whole = Object.assign(unset, download, { requestId }) as unknown as DownloadRecord
+    const downloadsRepo = { ...deps.downloadsRepo, findById: async () => whole }
+    await rememberRefusedRelease({ ...deps, downloadsRepo }, { downloadId: download.id })
+  }
 }
 
 beforeEach(() => {
@@ -1218,6 +1229,7 @@ describe('books got whole [spec: books/requests/get-whole]', () => {
       { status: 'failed', infoHash: retryable, error: 'connection reset' },
       { status: 'failed', infoHash: rejected.toUpperCase(), error: NO_MATCH, updatedAt: RECENT },
     ] as DownloadRecord[])
+    await rememberRefusals(deps, 'book')
     await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'book', error: NO_MATCH })
     expect((await record('book'))?.nextSearchAt).toBe(NOW)
     await fulfilDueRequests(deps, env, NOW)
@@ -1233,6 +1245,7 @@ describe('books got whole [spec: books/requests/get-whole]', () => {
     vi.mocked(deps.downloadsRepo.listForRequest).mockResolvedValue([
       { status: 'failed', infoHash: rejected.infoHash, error: NO_MATCH, updatedAt: RECENT },
     ] as DownloadRecord[])
+    await rememberRefusals(deps)
     await retryFulfilment(deps, env, { userId: 'member', isAdmin: false }, 'request-1')
     expect(await record('request-1')).toMatchObject({ fulfilmentMessage: 'no-release', nextSearchAt: NOW + DAY })
     await fulfilDueRequests(deps, env, NOW + DAY)
@@ -1435,6 +1448,7 @@ describe('manual fulfilment and retries', () => {
     })
     await put(requestRecord({ mediaKey: ALBUM, download: { id: 'failed', status: 'failed' } }))
     Object.assign(downloads[0]!, { error: NO_MATCH, infoHash: null, resourceRef: 'http-release:refused' })
+    await rememberRefusals(deps)
 
     expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
     expect(vi.mocked(startStreamingDownload).mock.lastCall?.[4]).toMatchObject({
@@ -1461,6 +1475,7 @@ describe('manual fulfilment and retries', () => {
     })
     await put(requestRecord({ mediaKey: ALBUM, download: { id: 'failed', status: 'failed' } }))
     Object.assign(downloads[0]!, { error: refused, infoHash: null, resourceRef: 'http-release:refused' })
+    await rememberRefusals(deps)
 
     await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error: refused })
     expect((await record('request-1'))?.nextSearchAt).toBe(NOW)
@@ -1544,6 +1559,7 @@ describe('a film or series release whose files were refused [spec: indexing/rele
     const { deps, put, record, downloads } = createDeps({ releases: { 'The Zone of Interest 2023': [refused, fresh] } })
     await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
     refuse(downloads, refused)
+    await rememberRefusals(deps)
 
     await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error: NO_MATCH })
     expect((await record('request-1'))?.nextSearchAt).toBe(NOW)
@@ -1555,7 +1571,8 @@ describe('a film or series release whose files were refused [spec: indexing/rele
     const refused = release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-RARBG', { seeders: 500 })
     const { deps, put, downloads } = createDeps({ releases: { 'The Zone of Interest 2023': [refused] } })
     await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
-    refuse(downloads, refused, NOW - REFUSAL_PASSES_OVER_MS)
+    refuse(downloads, refused, NOW - 7 * DAY)
+    await rememberRefusals(deps)
 
     expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
     expect(picked()).toMatchObject({ magnet: expect.stringContaining(hashOf(refused)) })
@@ -1569,6 +1586,7 @@ describe('a film or series release whose files were refused [spec: indexing/rele
       requestRecord({ mediaKey: 'tmdb:tv:95396', seasonNumber: 3, download: { id: 'failed', status: 'failed' } }),
     )
     refuse(downloads, refused)
+    await rememberRefusals(deps)
     season3(deps)
 
     expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
@@ -1597,11 +1615,39 @@ describe('a film or series release whose files were refused [spec: indexing/rele
     const { deps, put, record, downloads } = createDeps({ releases: { [query]: [refused] } })
     await put(requestRecord({ ...spec, download: { id: 'failed', status: 'failed' } }))
     refuse(downloads, refused)
+    await rememberRefusals(deps)
     season3(deps)
 
     expect(await fulfilRequest(deps, env, 'request-1')).toEqual(outcome)
     expect(startStreamingDownload).not.toHaveBeenCalled()
     expect((await record('request-1'))?.nextSearchAt).toBe(NOW + DAY)
+  })
+})
+
+describe('a film’s release known as a fake [spec: indexing/releases/fake-release-passed-over]', () => {
+  const FILM = 'tmdb:movie:467244'
+  const FAKE = { requestId: null, reason: 'far-shorter-than-film', expiresAt: null } as const
+  const minutes = { fileMinutes: 24, filmMinutes: 105 }
+
+  it('is passed over by a request that never tried it, however long ago it was refused', async () => {
+    const fake = release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-FAKE', { seeders: 500 })
+    const real = release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-REAL', { seeders: 20 })
+    const { deps, put } = createDeps({ releases: { 'The Zone of Interest 2023': [fake, real] } })
+    await put(requestRecord({ mediaKey: FILM }))
+    const releaseKey = fake.infoHash as string
+    await deps.releaseRefusalsRepo.record({ ...FAKE, releaseKey, mediaKey: FILM, fake: minutes })
+
+    expect(await fulfilRequest(deps, env, 'request-1', NOW + 365 * DAY)).toMatchObject({ kind: 'started' })
+    expect(vi.mocked(startStreamingDownload).mock.lastCall?.[4]).toMatchObject({ title: real.title })
+  })
+
+  it('may still be taken for another film', async () => {
+    const only = release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-ONLY', { seeders: 500 })
+    const { deps, put } = createDeps({ releases: { 'The Zone of Interest 2023': [only] } })
+    await put(requestRecord({ mediaKey: FILM }))
+    const releaseKey = only.infoHash as string
+    await deps.releaseRefusalsRepo.record({ ...FAKE, releaseKey, mediaKey: 'tmdb:movie:1', fake: minutes })
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
   })
 })
 
@@ -1631,6 +1677,7 @@ describe('a torrent that stalled [spec: indexing/releases/stalled-release-passed
     const { deps, put, record, downloads } = createDeps({ releases: { 'The Zone of Interest 2023': [stalled, fresh] } })
     await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
     failWith(downloads, stalled, STALLED, recorded)
+    await rememberRefusals(deps)
 
     await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error: STALLED })
     expect((await record('request-1'))?.nextSearchAt).toBe(NOW)
@@ -1646,6 +1693,7 @@ describe('a torrent that stalled [spec: indexing/releases/stalled-release-passed
       requestRecord({ mediaKey: 'tmdb:tv:95396', seasonNumber: 3, download: { id: 'failed', status: 'failed' } }),
     )
     failWith(downloads, stalled, 'download: torrent stalled: no new bytes for 6h0m0s', true)
+    await rememberRefusals(deps)
     vi.mocked(deps.mediaProvider.season).mockResolvedValueOnce({
       seasonNumber: 3,
       episodeCount: 2,
@@ -1666,6 +1714,7 @@ describe('a torrent that stalled [spec: indexing/releases/stalled-release-passed
     const { deps, put, downloads } = createDeps({ releases: { 'Joni Mitchell Blue': [stalled, fresh] } })
     await put(requestRecord({ mediaKey: ALBUM, download: { id: 'failed', status: 'failed' } }))
     failWith(downloads, stalled, STALLED, false)
+    await rememberRefusals(deps)
 
     expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
     expect(picked()).toMatchObject({ magnet: expect.stringContaining(hashOf(fresh)) })
@@ -1678,6 +1727,7 @@ describe('a torrent that stalled [spec: indexing/releases/stalled-release-passed
     await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
     const error = 'download: verify kept data: disk full'
     failWith(downloads, broken, error, true)
+    await rememberRefusals(deps)
 
     await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error })
     expect((await record('request-1'))?.nextSearchAt).toBeNull()

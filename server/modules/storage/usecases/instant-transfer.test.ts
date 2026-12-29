@@ -64,13 +64,16 @@ describe('instantTransferFromDigest [spec: cloud-drives/instant-cross]', () => {
   })
 
   it('reports a hit and archives by digest without reading bytes', async () => {
-    const drive = gateway({ createMultipartUpload: vi.fn(async () => ({ instant: true, resultEtag: 'etag' })) })
+    const drive = gateway({
+      createMultipartUpload: vi.fn(async () => ({ instant: true, providerUploadId: 'file-1', resultEtag: 'etag' })),
+    })
     const deps = { storageGateways: { '123pan': drive } }
 
     await expect(instantTransferFromDigest(deps as never, 'secret', INPUT)).resolves.toEqual({
       kind: 'hit',
       objectKey: INPUT.objectKey,
       resultEtag: 'etag',
+      saved: { storageId: 'storage-1', objectKey: INPUT.objectKey, fileId: 'file-1' },
     })
     expect(drive.createMultipartUpload).toHaveBeenCalledWith(
       CONFIG,
@@ -79,8 +82,33 @@ describe('instantTransferFromDigest [spec: cloud-drives/instant-cross]', () => {
     expect(drive.abortMultipartUpload).not.toHaveBeenCalled()
   })
 
+  it('does not claim a file that was on the drive before as its own', async () => {
+    const drive = gateway({
+      createMultipartUpload: vi.fn(async () => ({ instant: true, providerUploadId: 'file-1', resultEtag: 'etag' })),
+      locateUpload: async () => INPUT.objectKey,
+    })
+    const deps = { storageGateways: { '123pan': drive } }
+    await expect(instantTransferFromDigest(deps as never, 'secret', INPUT)).resolves.toMatchObject({
+      kind: 'hit',
+      saved: null,
+    })
+  })
+
+  it('copies nothing when the drive cannot say whether the place is taken', async () => {
+    const drive = gateway({
+      locateUpload: async () => {
+        throw new Error('drive is down')
+      },
+    })
+    const deps = { storageGateways: { '123pan': drive } }
+    await expect(instantTransferFromDigest(deps as never, 'secret', INPUT)).resolves.toEqual({ kind: 'refused' })
+    expect(drive.createMultipartUpload).not.toHaveBeenCalled()
+  })
+
   it('hands the drive a hex digest in lowercase whatever case the share listed it in', async () => {
-    const drive = gateway({ createMultipartUpload: vi.fn(async () => ({ instant: true, resultEtag: 'etag' })) })
+    const drive = gateway({
+      createMultipartUpload: vi.fn(async () => ({ instant: true, providerUploadId: 'file-1', resultEtag: 'etag' })),
+    })
     const deps = { storageGateways: { '123pan': drive } }
     const digest: ContentDigest = { algorithm: 'md5', value: MD5.value.toUpperCase() }
 
@@ -111,7 +139,7 @@ describe('instantTransferFromDigest [spec: cloud-drives/instant-cross]', () => {
   it('never touches the destination for an incompatible digest', async () => {
     const drive = gateway({
       digests: { algorithms: ['md5', 'sha1'] },
-      createMultipartUpload: vi.fn(async () => ({ instant: true, resultEtag: 'etag' })),
+      createMultipartUpload: vi.fn(async () => ({ instant: true, providerUploadId: 'file-1', resultEtag: 'etag' })),
     })
     const deps = { storageGateways: { quark: drive } }
     vi.mocked(resolveStorageConfig).mockResolvedValue({
@@ -160,7 +188,7 @@ describe('instantTransferFromDigest [spec: cloud-drives/instant-cross]', () => {
   ] as const)('reuses a %s digest', async (algorithm, field) => {
     const drive = gateway({
       digests: { algorithms: [algorithm] },
-      createMultipartUpload: vi.fn(async () => ({ instant: true, resultEtag: 'etag' })),
+      createMultipartUpload: vi.fn(async () => ({ instant: true, providerUploadId: 'file-1', resultEtag: 'etag' })),
     })
     const digest: ContentDigest = { algorithm, value: 'x'.repeat(40) }
 
@@ -169,7 +197,12 @@ describe('instantTransferFromDigest [spec: cloud-drives/instant-cross]', () => {
         ...INPUT,
         digests: [digest],
       }),
-    ).resolves.toEqual({ kind: 'hit', objectKey: INPUT.objectKey, resultEtag: 'etag' })
+    ).resolves.toEqual({
+      kind: 'hit',
+      objectKey: INPUT.objectKey,
+      resultEtag: 'etag',
+      saved: { storageId: 'storage-1', objectKey: INPUT.objectKey, fileId: 'file-1' },
+    })
     expect(drive.createMultipartUpload).toHaveBeenCalledWith(
       CONFIG,
       expect.objectContaining({ digests: { [field]: digest.value } }),
@@ -179,7 +212,7 @@ describe('instantTransferFromDigest [spec: cloud-drives/instant-cross]', () => {
   it('sends every whole-file digest the drive asks for when all are known', async () => {
     const drive = gateway({
       digests: { algorithms: ['md5', 'sha1'] },
-      createMultipartUpload: vi.fn(async () => ({ instant: true, resultEtag: 'etag' })),
+      createMultipartUpload: vi.fn(async () => ({ instant: true, providerUploadId: 'file-1', resultEtag: 'etag' })),
     })
     const sha1: ContentDigest = { algorithm: 'sha1', value: 'A'.repeat(40) }
 

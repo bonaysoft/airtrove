@@ -1,5 +1,6 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import type { CopyProgress, ShareFile, StorageConfig, StorageRecord } from '@server/modules/storage'
+import { memoryReleaseRefusals } from '@server/test-support/memory-release-refusals'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShareTransferRecord, ShareTransfersRepo } from '../ports'
@@ -10,10 +11,10 @@ import { ShareTransferError, transferShareRelease } from './share-transfer'
 
 vi.mock('@server/modules/storage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@server/modules/storage')>()
-  return { ...actual, resolveStorageConfig: vi.fn() }
+  return { ...actual, resolveStorageConfig: vi.fn(), storedFileAccess: vi.fn(), readVideoLengthMs: vi.fn() }
 })
 
-import { resolveStorageConfig } from '@server/modules/storage'
+import { readVideoLengthMs, resolveStorageConfig, storedFileAccess } from '@server/modules/storage'
 
 vi.mock('./archive', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./archive')>()
@@ -425,5 +426,64 @@ describe('transferShareRelease share URL normalization', () => {
     expect(listShareFiles).toHaveBeenCalledWith(CONFIG, { url: 'https://pan.quark.cn/s/abc' })
     expect(transfer.mock.calls[0]?.[1]).not.toHaveProperty('passcode')
     expect(memory.records()[0]).toMatchObject({ shareUrl: 'https://pan.quark.cn/s/abc', passcode: null })
+  })
+})
+
+describe('a film saved from a share [spec: downloads/tasks/archive/fake-film-saved-by-drive]', () => {
+  const saveVerified = async (
+    _config: StorageConfig,
+    { checkpoint }: { checkpoint: (next: CopyProgress) => Promise<void> },
+  ) => checkpoint({ phase: 'verified', id: 'copy-1' })
+
+  function shareOf(minutes: number, canRemove = true) {
+    vi.clearAllMocks()
+    vi.mocked(resolveStorageConfig).mockResolvedValue({ record: STORAGE, config: CONFIG })
+    vi.mocked(storedFileAccess).mockResolvedValue({ kind: 'redirect', location: 'https://drive.test/film' })
+    vi.mocked(readVideoLengthMs).mockResolvedValue(minutes * 60_000)
+    const memory = memoryRepo()
+    const published: ArchivedFile[] = []
+    const listShareFiles = vi.fn(async () => [FILE])
+    const deps = makeDeps({ repo: memory.repo, transfer: vi.fn(saveVerified), listShareFiles, published })
+    const refusals = memoryReleaseRefusals()
+    const film = { tmdbId: 123, title: 'Film', year: 2023, titles: ['Film'], runtimeMinutes: 150 }
+    Object.assign(deps, {
+      releaseRefusalsRepo: refusals,
+      mediaKinds: { acquisition: [{ id: 'video', archiveSubject: async () => filmWork(film) }] },
+    })
+    if (canRemove) Object.assign(deps.storageGateways?.quark as object, { removeFile: vi.fn() })
+    return { deps, memory, published, refusals }
+  }
+
+  it('is removed, not filed and remembered when it runs far shorter than the film', async () => {
+    const { deps, memory, published, refusals } = shareOf(24)
+    await expect(transferShareRelease(deps, 'secret', input)).rejects.toThrow('runs 24 minutes, but the film runs 150')
+    expect(published).toEqual([
+      { storageId: 'storage-1', objectKey: expect.stringContaining('Film'), fileId: 'copy-1' },
+    ])
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'far-shorter-than-film', progress: {} })
+    expect(refusals.rows).toEqual([
+      {
+        releaseKey: 'https://pan.quark.cn/s/abc',
+        mediaKey: 'tmdb:movie:123',
+        requestId: null,
+        reason: 'far-shorter-than-film',
+        fake: { fileMinutes: 24, filmMinutes: 150 },
+        expiresAt: null,
+      },
+    ])
+  })
+
+  it('is still not filed on a drive that cannot remove files', async () => {
+    const { deps, memory, published } = shareOf(24, false)
+    await expect(transferShareRelease(deps, 'secret', input)).rejects.toThrow('probably a fake')
+    expect(published).toEqual([])
+    expect(memory.records()[0]).toMatchObject({ status: 'failed' })
+  })
+
+  it('is filed when it runs as long as the film', async () => {
+    const { deps, published, refusals } = shareOf(149)
+    await transferShareRelease(deps, 'secret', input)
+    expect(published).toEqual([expect.objectContaining({ mediaKey: 'tmdb:movie:123' })])
+    expect(refusals.rows).toEqual([])
   })
 })

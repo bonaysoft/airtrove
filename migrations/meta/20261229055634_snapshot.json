@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f3d9690c-2cfa-44f7-8795-541b6ad2a161",
-  "prevId": "f6a3f9bb-505a-40c7-a3cb-c6cd617a7a75",
+  "id": "0e8925a8-3787-4efb-9004-9e2ea9fc2417",
+  "prevId": "f3d9690c-2cfa-44f7-8795-541b6ad2a161",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -4891,6 +4891,131 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
+    },
+    "release_refusals": {
+      "name": "release_refusals",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "release_key": {
+          "name": "release_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "media_key": {
+          "name": "media_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "file_minutes": {
+          "name": "file_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "film_minutes": {
+          "name": "film_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "release_refusals_request_release_live_idx": {
+          "name": "release_refusals_request_release_live_idx",
+          "columns": [
+            "request_id",
+            "release_key"
+          ],
+          "isUnique": true,
+          "where": "\"release_refusals\".\"request_id\" IS NOT NULL AND \"release_refusals\".\"deleted_at\" IS NULL"
+        },
+        "release_refusals_media_release_live_idx": {
+          "name": "release_refusals_media_release_live_idx",
+          "columns": [
+            "media_key",
+            "release_key"
+          ],
+          "isUnique": true,
+          "where": "\"release_refusals\".\"request_id\" IS NULL AND \"release_refusals\".\"deleted_at\" IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "release_refusals_request_id_requests_id_fk": {
+          "name": "release_refusals_request_id_requests_id_fk",
+          "tableFrom": "release_refusals",
+          "tableTo": "requests",
+          "columnsFrom": [
+            "request_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "release_refusals_reason_check": {
+          "name": "release_refusals_reason_check",
+          "value": "\"release_refusals\".\"reason\" IN ('no-matching-files', 'source-refused', 'torrent-stalled', 'far-shorter-than-film')"
+        }
+      }
     },
     "release_searches": {
       "name": "release_searches",

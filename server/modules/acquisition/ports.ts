@@ -17,6 +17,8 @@ import type {
   IndexerSearchItem,
   LeftOutFile,
   NodePublicKey,
+  ProbableFake,
+  ReleaseRefusalReason,
   ShareTransferFailure,
   ShareTransferStatus,
 } from '@shared/types/acquisition'
@@ -176,6 +178,21 @@ export interface ReleaseSearchesRepo {
     now: number,
   ): Promise<{ item: IndexerSearchItem; expiresAt: string } | null>
   purgeExpired(now: number, limit: number): Promise<number>
+}
+
+export interface ReleaseRefusal {
+  releaseKey: string
+  mediaKey: string
+  requestId: string | null
+  reason: ReleaseRefusalReason
+  fake: ProbableFake | null
+  expiresAt: number | null
+}
+
+export interface ReleaseRefusalsRepo {
+  record(refusal: ReleaseRefusal): Promise<void>
+  listFor(work: { mediaKey: string; requestId: string | null }, now: number): Promise<ReleaseRefusal[]>
+  forgetFake(release: Pick<ReleaseRefusal, 'mediaKey' | 'releaseKey'>): Promise<void>
 }
 
 export type SearchIntent =
@@ -621,6 +638,7 @@ export interface Acquisition {
   indexerChecksRepo?: IndexerChecksRepo
   indexerGateways: Record<IndexerKind, IndexerGateway>
   releaseSearchesRepo: ReleaseSearchesRepo
+  releaseRefusalsRepo: ReleaseRefusalsRepo
   shareTransfersRepo?: ShareTransfersRepo
 }
 

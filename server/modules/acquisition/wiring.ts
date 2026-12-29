@@ -11,6 +11,7 @@ import { createDownloadsRepo } from './repos/downloads'
 import { createHostedUsageRepo } from './repos/hosted-usage'
 import { createIndexerChecksRepo } from './repos/indexer-checks'
 import { createIndexersRepo } from './repos/indexers'
+import { createReleaseRefusalsRepo } from './repos/release-refusals'
 import { createSealedReleaseSearchesRepo } from './repos/release-searches'
 import { createShareTransfersRepo } from './repos/share-transfers'
 import { withLiveDownloaders, withLiveDownloads } from './usecases/live-events'
@@ -42,6 +43,7 @@ export function createAcquisition(
     indexerGateways,
     releaseSearchesRepo: createSealedReleaseSearchesRepo(db, sealer),
     shareTransfersRepo: createShareTransfersRepo(db, sealer),
+    releaseRefusalsRepo: createReleaseRefusalsRepo(db),
   }
 }
 export { downloadSourceContentGateway } from './gateways/download-source-content'

@@ -121,6 +121,7 @@ export { createVideoAcquisitionKind, type VideoAcquisitionKind } from './usecase
 export { resetLiveEventThrottle } from './usecases/live-events'
 export { lookedUpHashesTried, savedFileRejected } from './usecases/looked-up-copy'
 export { getNodeTask, listNodeTasks } from './usecases/node-tasks'
+export { refusalReasonOf, releaseKey, rememberRefusedRelease } from './usecases/release-refusals'
 export {
   findListedRelease,
   IngestAttemptFailedError,

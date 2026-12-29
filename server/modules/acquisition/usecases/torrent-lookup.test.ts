@@ -13,15 +13,28 @@ import { claimArchive } from './archived-files'
 import type { Deps } from './deps'
 import { submitDownloadManifest } from './download-uploads'
 import type { albumWork } from './kinds/album-archive'
-import { episodesWork } from './kinds/video-archive'
+import { episodesWork, filmWork } from './kinds/video-archive'
 import { lookUpTorrentFile, planTorrentLookUps } from './torrent-lookup'
 
 vi.mock('@server/modules/storage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@server/modules/storage')>()
-  return { ...actual, resolveStorageConfig: vi.fn(), transferLookedUp: vi.fn(), removeSavedFile: vi.fn() }
+  return {
+    ...actual,
+    resolveStorageConfig: vi.fn(),
+    transferLookedUp: vi.fn(),
+    removeSavedFile: vi.fn(),
+    storedFileAccess: vi.fn(),
+    readVideoLengthMs: vi.fn(),
+  }
 })
 
-import { removeSavedFile, resolveStorageConfig, transferLookedUp } from '@server/modules/storage'
+import {
+  readVideoLengthMs,
+  removeSavedFile,
+  resolveStorageConfig,
+  storedFileAccess,
+  transferLookedUp,
+} from '@server/modules/storage'
 
 const INFO_HASH = 'AB'.repeat(20)
 const MD5 = 'cd'.repeat(16)
@@ -116,7 +129,9 @@ function setup({ layout = PACK, settings = hashCacheSettings() as Partial<SiteSe
         download = { ...download, ...patch, updatedAt: String(Number(updatedAt) + 1) }
         return download
       },
-      recordLeftOutFiles: async () => undefined,
+      recordLeftOutFiles: async (_id: string, leftOutFiles: DownloadRecord['leftOutFiles']) => {
+        download = { ...download, leftOutFiles, updatedAt: String(Number(download.updatedAt) + 1) }
+      },
     },
     downloadUploadsRepo: {
       findByIdempotency: async (_id: string, key: string) =>
@@ -131,6 +146,8 @@ function setup({ layout = PACK, settings = hashCacheSettings() as Partial<SiteSe
         changeUpload(id, updatedAt, { ...patch, status: 'completed' }),
       reopen: async (_download: string, id: string, updatedAt: number, patch: object) =>
         changeUpload(id, updatedAt, patch),
+      cancel: async (_download: string, id: string, updatedAt: number) =>
+        changeUpload(id, updatedAt, { status: 'canceled' }),
     },
     storageGateways: {
       '123pan': {
@@ -502,6 +519,59 @@ describe('a torrent that is not looked up', () => {
     const t = setup()
     vi.mocked(t.deps.mediaKinds.acquisition[0].archiveSubject).mockRejectedValue(new NoArchivableFilesError())
     await expect(t.run()).rejects.toBeInstanceOf(NoArchivableFilesError)
+    expect(t.lookUp).not.toHaveBeenCalled()
+  })
+})
+
+describe('a film the drive saved for a torrent [spec: downloads/tasks/archive/fake-film-saved-by-drive]', () => {
+  const MINUTE = 60_000
+
+  function film(lengthMs: number | null | Error, ...names: string[]) {
+    const layout = packOf(...(names.length ? names : ['Show.S01E01.mkv']))
+    const t = setup({ layout })
+    t.change({ resourceKey: 'tmdb:movie:7' })
+    const [kind] = t.deps.mediaKinds.acquisition
+    vi.mocked(kind.archiveSubject).mockResolvedValue({
+      ...filmWork({ tmdbId: 7, title: 'Film', year: 2026, titles: ['Film'], runtimeMinutes: 150 }),
+      identify: (files) =>
+        files.map((file, index) => ({ file, path: `Movies/Film.S01E0${index + 1}.mkv`, position: `${index}` })),
+    })
+    vi.mocked(storedFileAccess).mockResolvedValue({ kind: 'redirect', location: 'https://drive.test/film' })
+    if (lengthMs instanceof Error) vi.mocked(readVideoLengthMs).mockRejectedValue(lengthMs)
+    else vi.mocked(readVideoLengthMs).mockResolvedValue(lengthMs)
+    return t
+  }
+
+  it('is removed and fails the download when it runs far shorter than the film', async () => {
+    const t = film(24 * MINUTE)
+    await t.run()
+    expect(t.archived()).toEqual([])
+    expect(t.named('saved-file.rejected')).toEqual([expect.objectContaining({ fileId: 'f1' })])
+    expect(t.download()).toMatchObject({
+      status: 'failed',
+      error: expect.stringMatching(/runs 24 minutes, but the film runs 150.*no-matching-files/u),
+      leftOutFiles: [expect.objectContaining({ reason: 'far-shorter-than-film', fileMinutes: 24, filmMinutes: 150 })],
+    })
+    expect(t.uploads.map(({ status }) => status)).toEqual(['canceled'])
+    expect(t.named('download.failed')).toHaveLength(1)
+    expect(t.deps.downloaderHub?.cancelTask).toHaveBeenCalledTimes(1)
+    expect(t.named('looked-up-hashes.tried')).toEqual([expect.objectContaining({ result: 'landing-passed' })])
+  })
+
+  it.each([
+    ['runs as long as the film', 149 * MINUTE],
+    ['does not tell its length', null],
+    ['cannot be read', new Error('HTTP 403')],
+  ])('is filed when it %s', async (_, length) => {
+    const t = film(length)
+    await t.run()
+    expect(t.archived()).toHaveLength(1)
+    expect(t.download().status).toBe('completed')
+  })
+
+  it('is left to the node when it comes in parts', async () => {
+    const t = film(24 * MINUTE, 'Show.S01E01.mkv', 'Show.S01E02.mkv')
+    await t.run()
     expect(t.lookUp).not.toHaveBeenCalled()
   })
 })

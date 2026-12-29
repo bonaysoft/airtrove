@@ -25,8 +25,10 @@ import {
 } from './archived-files'
 import type { Deps } from './deps'
 import { readDownloadingFile } from './download-streams'
+import { refusedOnceSaved } from './fake-films'
 import { archiveSubject } from './kinds'
 import { copyLookedUp, type LookedUpFile, savedFileRejected } from './looked-up-copy'
+import { failDownloadOnRefusal } from './refused-downloads'
 
 const FILE_CLAIM = { leaseMs: 90_000 }
 const NODE_ANSWER_MS = 5_000
@@ -52,6 +54,8 @@ export async function planTorrentLookUps(
     work,
     directories,
   )
+  // [spec: downloads/tasks/archive/fake-film-saved-by-drive]
+  if (work.isLengthChecked && placements.length > 1) return []
   return withPieceHashes(deps, download, layout, placements)
 }
 
@@ -112,6 +116,22 @@ async function saveFile(
     beforeSaving: () => uploadsRepo.create(record),
   })
   if (copy.kind !== 'hit') return true
+  const refused = await refusedOnceSaved({
+    gateway: target,
+    config,
+    work: await archiveSubject(deps.mediaKinds.acquisition, deps, download, config.options.directories),
+    placements: [placement],
+    directories: config.options.directories,
+    keyOf: () => objectKey,
+  })
+  if (refused) {
+    if (copy.saved) await deps.events.publish(savedFileRejected(copy.saved))
+    await uploadsRepo.cancel(download.id, record.id, record.updatedAt, Date.now())
+    await deps.downloadsRepo.recordLeftOutFiles(download.id, refused)
+    await failDownloadOnRefusal(deps, download, refused)
+    await deps.downloaderHub?.cancelTask(download.downloaderId, download.id, 'The film is probably a fake.')
+    return false
+  }
   const now = Date.now()
   // [spec: downloads/hash-cache/torrents/torrent-canceled]
   const current = await deps.downloadsRepo.findById(download.id)

@@ -9,13 +9,16 @@ import {
   stripShareLinkPasscode,
 } from '@server/modules/storage'
 import { isShareRelease } from '@shared/fulfilment-rules'
-import type { IndexerSearchItem, WantedEpisodes } from '@shared/types/acquisition'
+import type { IndexerSearchItem, LeftOutFile, WantedEpisodes } from '@shared/types/acquisition'
 import type { ShareTransferRecord } from '../ports'
 import type { ArchivePlacement, DownloadedFile } from './archive'
 import { normalizePath, planArchive } from './archive'
 import type { Deps } from './deps'
 import { downloadArchivedOf } from './download-events'
+import { describeFake, fakeAmong, refusedOnceSaved } from './fake-films'
 import { archiveSubject } from './kinds'
+import { rejectSavedFiles } from './looked-up-copy'
+import { releaseKey, rememberFake } from './release-refusals'
 
 /** [spec: requests/share-falls-back] */
 export class ShareTransferError extends Error {
@@ -51,6 +54,7 @@ export interface ShareTransferInput {
   targetStorageId: string
   /** [spec: requests/season-share-episodes] */
   episodes?: WantedEpisodes
+  acceptsShortFilm?: boolean
 }
 
 export interface ShareTransferResult {
@@ -119,7 +123,11 @@ export async function transferShareRelease(
   const work = await archiveSubject(
     deps.mediaKinds.acquisition,
     deps,
-    { id: record.id, resourceKey: input.mediaKey, spec: { title: release.title, ...(episodes ? { episodes } : {}) } },
+    {
+      id: record.id,
+      resourceKey: input.mediaKey,
+      spec: { title: release.title, acceptsShortFilm: input.acceptsShortFilm, ...(episodes ? { episodes } : {}) },
+    },
     config.options.directories,
   )
   const downloaded: DownloadedFile[] = files.map((file, fileIdx) => ({
@@ -221,12 +229,40 @@ export async function transferShareRelease(
   }
 
   if (!record.filedAt) {
+    const keyOf = (placement: ArchivePlacement) => [prefix, placement.path].filter(Boolean).join('/')
+    const { directories } = config.options
+    const refused = await refusedOnceSaved({ gateway, config, work, placements, directories, keyOf })
+    if (refused) {
+      const saved = Object.entries(progress).flatMap(([objectKey, entry]) =>
+        entry.phase === 'saving' ? [] : [{ storageId: input.targetStorageId, objectKey, fileId: entry.id }],
+      )
+      if (await rejectSavedFiles(deps, gateway, saved)) {
+        const cleared = await repo.saveProgress(record.id, {}, updatedAt)
+        if (!cleared) throw new StaleWriteError()
+        updatedAt = cleared.updatedAt
+      }
+      throw await fakeShare(deps, { ...record, updatedAt }, release, refused)
+    }
     for (const placement of placements) await file(placement, [prefix, placement.path].filter(Boolean).join('/'))
     const completed = await repo.complete(record.id, Date.now(), updatedAt)
     if (!completed) throw new StaleWriteError()
   }
 
   return { transferId: record.id }
+}
+
+// [spec: downloads/tasks/archive/fake-film-saved-by-drive]
+export async function fakeShare(
+  deps: Deps,
+  record: ShareTransferRecord,
+  release: IndexerSearchItem,
+  leftOut: LeftOutFile[],
+): Promise<ShareTransferError> {
+  const fake = fakeAmong(leftOut)
+  if (fake) await rememberFake(deps, { mediaKey: record.mediaKey, releaseKey: releaseKey(release), fake })
+  const detail = fake ? describeFake(fake) : null
+  await requireShareTransfersRepo(deps).fail(record.id, 'far-shorter-than-film', record.updatedAt, detail)
+  return new ShareTransferError(detail ?? 'The film is probably a fake.')
 }
 
 function failureDetail(error: unknown): string | null {

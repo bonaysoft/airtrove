@@ -2,6 +2,7 @@ import type { Env } from '@server/env'
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import type { ShareFile, StorageConfig, StorageRecord } from '@server/modules/storage'
 import { DriveError } from '@server/modules/storage/gateways/drives/client'
+import { memoryReleaseRefusals } from '@server/test-support/memory-release-refusals'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShareTransferRecord, ShareTransfersRepo } from '../ports'
@@ -178,6 +179,7 @@ function makeDeps(repo: ShareTransfersRepo, transferShare: () => Promise<void>) 
   }
   return {
     shareTransfersRepo: repo,
+    releaseRefusalsRepo: memoryReleaseRefusals(),
     storagesRepo: {
       getEnabled: async (id: string) => (id === TARGET.id ? TARGET : null),
       get: async (id: string) => (id === TARGET.id ? TARGET : null),

@@ -17,6 +17,7 @@ import {
   forgetMember as forgetDownloadsMember,
   forgetRequester,
   lookedUpHashesTried,
+  rememberRefusedRelease,
   savedFileRejected,
   type TitleCardRead,
 } from './modules/acquisition'
@@ -147,6 +148,7 @@ export function eventSubscribers(deps: AppDeps, credentialsSecret: () => string)
     ),
     on(fileRemoved, 'requests.reopen-request-of-removed-file', (removed) => reopenRequestOfRemovedFile(deps, removed)),
     on(downloadCompleted, 'requests.settle-request', (download) => settleRequestForDownload(deps, download)),
+    on(downloadFailed, 'acquisition.remember-refused-release', (download) => rememberRefusedRelease(deps, download)),
     on(downloadFailed, 'requests.notify-download-failed', (download) => notifyDownloadFailed(deps, download)),
     on(downloadFailed, 'requests.retry-refused-download', (download) => retryRefusedDownload(deps, download)),
     on(downloaderConnected, 'requests.resume-without-downloader', () => resumeRequestsWithoutDownloader(deps)),

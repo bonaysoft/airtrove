@@ -1,5 +1,5 @@
 import { applyD1Migrations, env, reset } from 'cloudflare:test'
-import { expect, it } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 
 const REMAINING_KEYS = [
   'site_origin',
@@ -106,6 +106,8 @@ async function seed(rows: SettingRow[]) {
 async function rows() {
   return (await env.DB.prepare('SELECT * FROM site_settings ORDER BY key').all()).results
 }
+
+afterEach(() => applyD1Migrations(env.DB, env.TEST_MIGRATIONS))
 
 it('[spec: instance/stored-secret-removed] an upgrade removes a live instance_secret row and keeps every other setting', async () => {
   const index = migrationIndex()

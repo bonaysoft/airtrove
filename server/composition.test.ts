@@ -147,6 +147,7 @@ describe('event subscribers (ADR 0025)', () => {
       `${fileFiled.name} → requests.complete-request-of-transferred-file`,
       `${fileRemoved.name} → requests.reopen-request-of-removed-file`,
       `${downloadCompleted.name} → requests.settle-request`,
+      `${downloadFailed.name} → acquisition.remember-refused-release`,
       `${downloadFailed.name} → requests.notify-download-failed`,
       `${downloadFailed.name} → requests.retry-refused-download`,
       `${downloaderConnected.name} → requests.resume-without-downloader`,

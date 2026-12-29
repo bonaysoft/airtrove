@@ -76,6 +76,15 @@ describe('ReleaseSearchDialog content', () => {
     expect(screen.getByText('No release passes your rules')).toBeInTheDocument()
   })
 
+  it('marks a release found to be a fake and still offers it', () => {
+    mockDesktopMedia(true)
+    const fake: TorrentFull = { ...release, id: 'release-f', probableFake: { fileMinutes: 24, filmMinutes: 150 } }
+    const real: TorrentFull = { ...release, id: 'release-r', title: 'Test Movie 2026 1080p BluRay' }
+    renderReleaseSearchDialog({ items: [fake, real], loading: false, progress: null })
+    expect(screen.getAllByText('Probably a fake')).toHaveLength(1)
+    expect(screen.getByRole('heading', { name: fake.title })).toBeInTheDocument()
+  })
+
   it('names the sources that failed while others answered', () => {
     mockDesktopMedia(true)
     render(

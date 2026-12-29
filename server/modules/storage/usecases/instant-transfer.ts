@@ -16,9 +16,11 @@ const DEFAULT_PART_SIZE_BYTES = 8 * 1024 * 1024
 const WHOLE_FILE: ReadonlySet<string> = new Set<ContentDigest['algorithm']>(['md5', 'sha1', 'sha256', 'gcid'])
 
 export type InstantTransferOutcome =
-  | { kind: 'hit'; objectKey: string; resultEtag: string | null }
+  | { kind: 'hit'; objectKey: string; resultEtag: string | null; saved: SavedFile | null }
   | { kind: 'miss' }
   | { kind: 'refused' }
+
+export type SavedFile = { storageId: string; objectKey: string; fileId: string }
 
 export interface InstantTransferInput {
   storageId: string
@@ -40,8 +42,17 @@ export async function instantTransferFromDigest(
   const digests = digestOnlyHashes(gateway, input.digests)
   if (!digests) return { kind: 'miss' }
 
+  const { storageId, objectKey } = input
+  let isNew: boolean
+  try {
+    isNew = (await gateway.locateUpload(config, objectKey)) === null
+  } catch {
+    return { kind: 'refused' }
+  }
   const offer = await offerContent(gateway, config, input, { digests })
-  return offer.kind === 'hit' ? { kind: 'hit', objectKey: input.objectKey, resultEtag: offer.resultEtag } : offer
+  if (offer.kind !== 'hit') return offer
+  const { fileId, resultEtag } = offer
+  return { kind: 'hit', objectKey, resultEtag, saved: isNew ? { storageId, objectKey, fileId } : null }
 }
 
 export type DigestOffer =

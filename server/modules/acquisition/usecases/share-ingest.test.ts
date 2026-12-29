@@ -1,6 +1,7 @@
 import type { Env } from '@server/env'
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import type { ShareFile, StorageConfig, StorageRecord } from '@server/modules/storage'
+import { memoryReleaseRefusals } from '@server/test-support/memory-release-refusals'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShareTransferRecord, ShareTransfersRepo } from '../ports'
@@ -13,10 +14,21 @@ import { ShareTransferPartialError } from './share-transfer'
 
 vi.mock('@server/modules/storage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@server/modules/storage')>()
-  return { ...actual, resolveStorageConfig: vi.fn(), instantTransferFromDigest: vi.fn() }
+  return {
+    ...actual,
+    resolveStorageConfig: vi.fn(),
+    instantTransferFromDigest: vi.fn(),
+    storedFileAccess: vi.fn(),
+    readVideoLengthMs: vi.fn(),
+  }
 })
 
-import { instantTransferFromDigest, resolveStorageConfig } from '@server/modules/storage'
+import {
+  instantTransferFromDigest,
+  readVideoLengthMs,
+  resolveStorageConfig,
+  storedFileAccess,
+} from '@server/modules/storage'
 
 vi.mock('./archive', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./archive')>()
@@ -262,7 +274,12 @@ describe("ingestShare copying another drive's share by digest [spec: requests/cr
     const listShareFiles = vi.fn(async () => [FILE])
     const published: ArchivedFile[] = []
     const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
-    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({
+      kind: 'hit',
+      objectKey: 'ok',
+      resultEtag: 'etag',
+      saved: null,
+    })
 
     const first = await instantTransferShare(deps, 'secret', input)
     expect(first?.transferId).toBeTruthy()
@@ -369,7 +386,12 @@ describe("ingestShare copying another drive's share by digest [spec: requests/cr
     )
     const published: ArchivedFile[] = []
     const deps = makeDeps({ repo: memory.repo, listShareFiles, published, source: { readShareDigests } })
-    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({
+      kind: 'hit',
+      objectKey: 'ok',
+      resultEtag: 'etag',
+      saved: null,
+    })
 
     await expect(instantTransferShare(deps, 'secret', input)).resolves.toMatchObject({ action: 'instant' })
     expect(readShareDigests).toHaveBeenCalledTimes(1)
@@ -395,7 +417,12 @@ describe("ingestShare copying another drive's share by digest [spec: requests/cr
       published: [],
       source: { readShareDigests },
     })
-    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({
+      kind: 'hit',
+      objectKey: 'ok',
+      resultEtag: 'etag',
+      saved: null,
+    })
 
     await instantTransferShare(deps, 'secret', input)
     expect(readShareDigests).not.toHaveBeenCalled()
@@ -438,7 +465,12 @@ describe("ingestShare copying another drive's share by digest [spec: requests/cr
     const listShareFiles = vi.fn(async () => [FILE])
     const published: ArchivedFile[] = []
     const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
-    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({
+      kind: 'hit',
+      objectKey: 'ok',
+      resultEtag: 'etag',
+      saved: null,
+    })
 
     const result = await instantTransferShare(deps, 'secret', input)
     expect(result?.transferId).toBe('transfer-seed')
@@ -467,7 +499,7 @@ describe("ingestShare copying another drive's share by digest [spec: requests/cr
     const published: ArchivedFile[] = []
     const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
     vi.mocked(instantTransferFromDigest)
-      .mockResolvedValueOnce({ kind: 'hit', objectKey: 'pt1', resultEtag: 'etag-1' })
+      .mockResolvedValueOnce({ kind: 'hit', objectKey: 'pt1', resultEtag: 'etag-1', saved: null })
       .mockResolvedValueOnce({ kind: 'miss' })
 
     await expect(instantTransferShare(deps, 'secret', input)).rejects.toBeInstanceOf(ShareTransferPartialError)
@@ -476,7 +508,12 @@ describe("ingestShare copying another drive's share by digest [spec: requests/cr
     expect(Object.values(failed.progress)).toEqual([{ phase: 'verified', id: 'etag-1' }])
     expect(published).toHaveLength(0)
 
-    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'pt2', resultEtag: 'etag-2' })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({
+      kind: 'hit',
+      objectKey: 'pt2',
+      resultEtag: 'etag-2',
+      saved: null,
+    })
     const retried = await instantTransferShare(deps, 'secret', input)
     expect(retried?.transferId).toBe(failed.id)
     expect(instantTransferFromDigest).toHaveBeenCalledTimes(3)
@@ -561,7 +598,12 @@ describe("ingestShare copying another drive's share by digest [spec: requests/cr
     const listShareFiles = vi.fn(async () => [FILE_CD1, FILE_CD2])
     const published: ArchivedFile[] = []
     const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
-    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'pt2', resultEtag: 'etag-2' })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({
+      kind: 'hit',
+      objectKey: 'pt2',
+      resultEtag: 'etag-2',
+      saved: null,
+    })
 
     const result = await instantTransferShare(deps, 'secret', input)
     expect(result?.transferId).toBe('transfer-partial')
@@ -606,7 +648,12 @@ describe("ingestShare copying another drive's share by digest [spec: requests/cr
     const listShareFiles = vi.fn(async () => [FILE])
     const published: ArchivedFile[] = []
     const deps = makeDeps({ repo, listShareFiles, published })
-    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({
+      kind: 'hit',
+      objectKey: 'ok',
+      resultEtag: 'etag',
+      saved: null,
+    })
 
     const result = await instantTransferShare(deps, 'secret', input)
     expect(result?.transferId).toBe('concurrent-done')
@@ -618,7 +665,12 @@ describe("ingestShare copying another drive's share by digest [spec: requests/cr
     const memory = memoryRepo()
     const listShareFiles = vi.fn(async () => [FILE])
     const deps = makeDeps({ repo: memory.repo, listShareFiles, published: [] })
-    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({
+      kind: 'hit',
+      objectKey: 'ok',
+      resultEtag: 'etag',
+      saved: null,
+    })
     const release = { ...RELEASE, downloadUrl: 'https://cloud.189.cn/t/abc（访问码：z9y8）' }
     delete release.passcode
 
@@ -676,7 +728,12 @@ describe('copyShareByDigests share URL normalization', () => {
     const memory = memoryRepo()
     const listShareFiles = vi.fn(async () => [FILE])
     const deps = makeDeps({ repo: memory.repo, listShareFiles, published: [] })
-    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({
+      kind: 'hit',
+      objectKey: 'ok',
+      resultEtag: 'etag',
+      saved: null,
+    })
     return { memory, listShareFiles, deps }
   }
 
@@ -733,5 +790,35 @@ describe('copyShareByDigests share URL normalization', () => {
       shareUrl: 'https://cloud.189.cn/t/abc',
       passcode: '9999',
     })
+  })
+})
+
+describe('a film copied from another drive’s share [spec: downloads/tasks/archive/fake-film-saved-by-drive]', () => {
+  it.each([
+    ['removes what it saved', { storageId: 'target-1', objectKey: 'Movies/Film.mkv', fileId: 'f1' }],
+    ['leaves a file that was there before', null],
+  ])('is not filed when it runs far shorter than the film, and %s', async (_, saved) => {
+    vi.clearAllMocks()
+    vi.mocked(resolveStorageConfig).mockImplementation(async (_deps, _secret, storageId) =>
+      storageId === 'target-1' ? { record: TARGET, config: TARGET_CONFIG } : { record: SOURCE, config: SOURCE_CONFIG },
+    )
+    vi.mocked(storedFileAccess).mockResolvedValue({ kind: 'redirect', location: 'https://drive.test/film' })
+    vi.mocked(readVideoLengthMs).mockResolvedValue(24 * 60_000)
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag', saved })
+    const memory = memoryRepo()
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles: vi.fn(async () => [FILE]), published })
+    const refusals = memoryReleaseRefusals()
+    const film = { tmdbId: 123, title: 'Film', year: 2023, titles: ['Film'], runtimeMinutes: 150 }
+    Object.assign(deps, {
+      releaseRefusalsRepo: refusals,
+      mediaKinds: { acquisition: [{ id: 'video', archiveSubject: async () => filmWork(film) }] },
+    })
+    for (const gateway of Object.values(deps.storageGateways ?? {})) Object.assign(gateway, { removeFile: vi.fn() })
+
+    await expect(instantTransferShare(deps, 'secret', input)).rejects.toThrow('probably a fake')
+    expect(published).toEqual(saved ? [saved] : [])
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'far-shorter-than-film' })
+    expect(refusals.rows).toHaveLength(1)
   })
 })

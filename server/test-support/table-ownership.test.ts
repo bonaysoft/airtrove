@@ -48,6 +48,7 @@ const OWNERS: Record<string, string> = {
   indexers: 'acquisition',
   indexer_checks: 'acquisition',
   release_searches: 'acquisition',
+  release_refusals: 'acquisition',
   downloaders: 'acquisition',
   downloader_nodes: 'acquisition',
   downloader_join_codes: 'acquisition',
