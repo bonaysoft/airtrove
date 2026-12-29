@@ -131,7 +131,7 @@ describe('a sample to time a playback line with', () => {
     await expect(openPlaybackSample(deps, secret, { storageId: 'empty', route: 'airtrove' })).rejects.toBeInstanceOf(
       ResourceNotFoundError,
     )
-    fetchFile.mockResolvedValueOnce(new Response('#EXTM3U'))
+    fetchFile.mockResolvedValueOnce(new Response('#EXTM3U\n#EXTINF:6.0,\nseg-0.ts'))
     await expect(openPlaybackSample(deps, secret, { storageId: 'drive', route: 'airtrove' })).rejects.toBeInstanceOf(
       ResourceConflictError,
     )
