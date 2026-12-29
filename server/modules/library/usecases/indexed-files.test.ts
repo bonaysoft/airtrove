@@ -102,7 +102,7 @@ describe('playing a file of the media index', () => {
   })
 })
 
-describe('[spec: cloud-drives/playback-line-sample] a sample to time a playback line with', () => {
+describe('a sample to time a playback line with', () => {
   const url = 'https://dl.example.test/film.mkv'
   const harness = (request: StoredFileRequest) => {
     const fetchFile = vi.fn(async () => new Response('film', { status: 206 }))
