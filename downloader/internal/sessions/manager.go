@@ -49,6 +49,7 @@ type Config struct {
 	Logger       *slog.Logger
 
 	MaxConcurrentTasks int
+	ProgressInterval   time.Duration
 
 	OnRevoked  func(attachment node.Attachment, status int)
 	OnTaskEnd  func(attachment node.Attachment, end runner.TaskEnd)
@@ -508,6 +509,8 @@ func (m *Manager) start(parent context.Context, target Target) {
 		Stream:        m.cfg.Stream,
 		ClaimsOnly:    target.Source == node.SourceCloud,
 		Gate:          m.gate,
+
+		ProgressInterval: m.cfg.ProgressInterval,
 	}
 	s := &session{target: target, identity: identity(target), cancel: cancel, done: make(chan struct{})}
 	s.reports = hashcache.NewReporter(hashcache.Config{

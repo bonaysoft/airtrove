@@ -574,6 +574,7 @@ function download(): DownloadRecord {
     stage: 'downloading',
     downloadedBytes: 10,
     storageUploadedBytes: 0,
+    checkedBytes: null,
     totalBytes: 100,
     downloadBps: 1,
     storageUploadBps: 0,

@@ -3,6 +3,7 @@ import type { DownloadFailureCode } from '@shared/downloads'
 import type { DownloadTaskStatus, LeftOutFile } from '@shared/types/acquisition'
 import type { HostedQueueReason } from '@shared/types/platform'
 import { DRIVE_REAUTHORIZATION_MESSAGE } from '@shared/types/storage'
+import { transferStage } from '@/shared/lib/transfer'
 
 type Translate = (key: string, options?: Record<string, unknown>) => string
 
@@ -38,13 +39,18 @@ const CAUSES: ReadonlyArray<{ pattern: RegExp; key: string; value?: 'status' }> 
 interface Outcome {
   status: DownloadTaskStatus
   stage?: 'downloading' | 'uploading' | null
+  checkedBytes?: number | null
   failureCode: DownloadFailureCode | null
   leftOutFiles: LeftOutFile[]
 }
 
-export function downloadStatusText({ status, stage }: Pick<Outcome, 'status' | 'stage'>, t: Translate): string {
+export function downloadStatusText(
+  { status, stage, checkedBytes = null }: Pick<Outcome, 'status' | 'stage' | 'checkedBytes'>,
+  t: Translate,
+): string {
   if (status === 'completed') return t('downloadStatusCompleted')
-  return t(`downloadStatus_${status === 'running' && stage === 'uploading' ? 'uploading' : status}`)
+  const moving = transferStage({ stage, checkedBytes })
+  return t(`downloadStatus_${status === 'running' && moving !== 'downloading' ? moving : status}`)
 }
 
 // [spec: downloads/tasks/progress/failure-reason-shown]

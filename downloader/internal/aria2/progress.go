@@ -17,6 +17,8 @@ type Progress struct {
 	Seeders          int
 	StorageUploaded  int64
 	StorageUploadBps int64
+	Checking         bool
+	Checked          int64
 }
 
 // [spec: downloads/tasks/progress/connections-and-seeders-reported]
@@ -43,6 +45,9 @@ func ProgressNotification(p Progress) protocol.DownloadProgressNotification {
 	}
 	if p.Torrent {
 		out.NumSeeders = number(int64(p.Seeders))
+	}
+	if p.Checking {
+		out.Airtrove.CheckedLength = number(p.Checked)
 	}
 	return protocol.DownloadProgressNotification{
 		Jsonrpc: "2.0",

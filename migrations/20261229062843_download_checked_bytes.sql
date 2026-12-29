@@ -1,0 +1,1 @@
+ALTER TABLE `downloads` ADD `checked_bytes` integer;

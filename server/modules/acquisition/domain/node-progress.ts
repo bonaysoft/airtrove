@@ -7,6 +7,7 @@ export interface NodeProgress {
   stage?: 'downloading' | 'uploading' | 'queued'
   downloadedBytes?: number
   storageUploadedBytes?: number
+  checkedBytes?: number
   totalBytes?: number
   downloadBps?: number
   storageUploadBps?: number
@@ -26,6 +27,7 @@ export function progressOfNotification(progress: DownloadProgress): NodeProgress
     stage: progress.airtrove.stage,
     downloadedBytes: length(progress.completedLength),
     storageUploadedBytes: length(progress.airtrove.storageUploadedLength),
+    ...(progress.airtrove.checkedLength === undefined ? {} : { checkedBytes: Number(progress.airtrove.checkedLength) }),
     totalBytes: length(progress.totalLength),
     downloadBps: Number(progress.downloadSpeed),
     storageUploadBps: Number(progress.airtrove.storageUploadSpeed),
@@ -58,6 +60,7 @@ export function progressPatch(
     ...(current.error !== null ? { error: null } : {}),
     downloadedBytes: count(progress.downloadedBytes, current.downloadedBytes),
     storageUploadedBytes: count(progress.storageUploadedBytes, current.storageUploadedBytes),
+    checkedBytes: count(progress.checkedBytes, null),
     totalBytes: count(progress.totalBytes, current.totalBytes),
     downloadBps: count(progress.downloadBps, current.downloadBps),
     storageUploadBps: count(progress.storageUploadBps, current.storageUploadBps),

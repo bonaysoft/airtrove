@@ -24,6 +24,7 @@ export async function listDownloadTasks(input: {
         DownloadPage['items'][number],
         | 'downloadedBytes'
         | 'storageUploadedBytes'
+        | 'checkedBytes'
         | 'totalBytes'
         | 'downloadBps'
         | 'storageUploadBps'
@@ -35,6 +36,7 @@ export async function listDownloadTasks(input: {
           DownloadPage['items'][number],
           | 'downloadedBytes'
           | 'storageUploadedBytes'
+          | 'checkedBytes'
           | 'totalBytes'
           | 'downloadBps'
           | 'storageUploadBps'

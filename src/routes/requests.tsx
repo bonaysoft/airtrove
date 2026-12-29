@@ -10,6 +10,7 @@ import {
   Clock3,
   Disc3,
   Download,
+  FileCheck,
   Film,
   Hourglass,
   Inbox,
@@ -234,9 +235,8 @@ function stageBadge(request: RequestSummary, t: (key: string, options?: Record<s
       return badge(CircleAlert, t('requestBadgeFailed'), 'danger')
     case 'downloading': {
       const progress = requestProgress(request)
-      const uploading = requestTransfer(request)?.uploading ?? false
-      const stage = t(uploading ? 'requestBadgeUploading' : 'requestBadgeArriving')
-      return badge(uploading ? Upload : Download, progress === null ? stage : `${stage} ${progress}%`, 'in-flight')
+      const { Icon, label } = TRANSFER_BADGE[requestTransfer(request)?.stage ?? 'downloading']
+      return badge(Icon, progress === null ? t(label) : `${t(label)} ${progress}%`, 'in-flight')
     }
     case 'filing':
       return badge(Download, t('requestBadgeFiling'), 'in-flight')
@@ -246,6 +246,12 @@ function stageBadge(request: RequestSummary, t: (key: string, options?: Record<s
       return badge(Ban, t('requestBadgeRejected'), 'danger')
   }
 }
+
+const TRANSFER_BADGE = {
+  downloading: { Icon: Download, label: 'requestBadgeArriving' },
+  checking: { Icon: FileCheck, label: 'requestBadgeChecking' },
+  uploading: { Icon: Upload, label: 'requestBadgeUploading' },
+} as const
 
 const TONE_TEXT: Record<Tone, string> = {
   ready: 'text-ready',

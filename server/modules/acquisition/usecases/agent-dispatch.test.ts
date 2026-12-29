@@ -74,6 +74,7 @@ function download(patch: Partial<DownloadRecord> = {}): DownloadRecord {
     stage: null,
     downloadedBytes: 0,
     storageUploadedBytes: 0,
+    checkedBytes: null,
     totalBytes: null,
     downloadBps: 0,
     storageUploadBps: 0,

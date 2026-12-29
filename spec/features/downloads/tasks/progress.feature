@@ -88,6 +88,29 @@ Feature: Progress and live following
     And the second shows the same of its upload, on the same bar over the finished download, in a colour of its own
 
 
+  @downloads/tasks/progress/check-reported @unit
+  Scenario: A node says how far it has read a finished download before its upload
+    Given a node that has downloaded a file for a drive that may already hold it
+    When it reads the whole file to prove it to the drive
+    Then it reports at once that it is reading, and then how much it has read, until the upload starts
+    And a storage that asks for no proof is never shown as being checked
+
+
+  @downloads/tasks/progress/check-stored @api
+  Scenario: An instance keeps how far a node has checked a download only while it is checking
+    Given a download its node has finished and is checking before the upload
+    When the node reports how much it has read, and later that it is uploading
+    Then the download first shows how much was checked, and then its upload
+    And reports from a node of the previous release show no check
+
+
+  @downloads/tasks/progress/check-shown @web
+  Scenario: A download being checked before its upload shows how far the check is
+    Given a download its node has finished and is checking before the upload
+    When a member looks at it on the Downloads page or in their requests, or an administrator under Admin › Downloads
+    Then it shows the share and bytes checked, and that it is checking, not a download standing at 100%
+
+
   @downloads/tasks/progress/unchanged-progress-ignored @api
   Scenario: A progress report that changes nothing is neither stored nor announced
     Given a download running on a node, whose node reports the same progress again, as an older node does every few seconds

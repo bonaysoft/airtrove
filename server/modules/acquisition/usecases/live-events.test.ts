@@ -25,6 +25,7 @@ const base: DownloadRecord = {
   stage: 'downloading',
   downloadedBytes: 0,
   storageUploadedBytes: 0,
+  checkedBytes: null,
   totalBytes: 1_000,
   downloadBps: 0,
   storageUploadBps: 0,

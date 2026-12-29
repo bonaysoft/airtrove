@@ -552,6 +552,7 @@ export interface DownloadTaskSummary {
   stage?: 'downloading' | 'uploading' | null
   downloadedBytes: number
   storageUploadedBytes: number
+  checkedBytes: number | null
   totalBytes: number | null
   downloadBps: number
   storageUploadBps: number
@@ -662,6 +663,7 @@ export interface AdminDownloadTask {
   totalBytes: number | null
   downloadedBytes: number
   storageUploadedBytes: number
+  checkedBytes: number | null
   downloadBps: number
   storageUploadBps: number
   connections: number | null

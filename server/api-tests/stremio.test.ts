@@ -513,6 +513,7 @@ async function insertRunningStream(userId: string, downloaderId: string, infoHas
     stage: 'downloading',
     downloadedBytes: 0,
     storageUploadedBytes: 0,
+    checkedBytes: null,
     totalBytes: null,
     downloadBps: 0,
     storageUploadBps: 0,

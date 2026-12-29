@@ -240,6 +240,7 @@ async function representation(c: Context<AcquisitionEnv>, item: DownloadRecord) 
     progress: {
       downloadedBytes: item.downloadedBytes,
       storageUploadedBytes: item.storageUploadedBytes,
+      checkedBytes: item.checkedBytes,
       totalBytes: item.totalBytes,
       downloadBps: item.downloadBps,
       storageUploadBps: item.storageUploadBps,

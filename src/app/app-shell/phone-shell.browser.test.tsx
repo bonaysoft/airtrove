@@ -139,6 +139,7 @@ const longRequest: RequestSummary = {
     stage: 'downloading',
     downloadedBytes: 62,
     storageUploadedBytes: 0,
+    checkedBytes: null,
     totalBytes: 100,
     downloadBps: 0,
     storageUploadBps: 0,

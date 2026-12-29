@@ -242,6 +242,10 @@ downloadId: string
 stage: ("downloading" | "uploading" | "queued")
 storageUploadedLength: Aria2Number
 storageUploadSpeed: Aria2Number
+/**
+ * aria2 encodes every number as a decimal string.
+ */
+checkedLength?: string
 }
 /**
  * The node has hashes to report and no permit that lasts.

@@ -70,6 +70,7 @@ export function createRequestRows(db: Db): RequestRows {
           stage: downloads.stage,
           downloadedBytes: downloads.downloadedBytes,
           storageUploadedBytes: downloads.storageUploadedBytes,
+          checkedBytes: downloads.checkedBytes,
           totalBytes: downloads.totalBytes,
           downloadBps: downloads.downloadBps,
           storageUploadBps: downloads.storageUploadBps,
@@ -537,6 +538,7 @@ function toRow(row: {
     stage: string | null
     downloadedBytes: number | null
     storageUploadedBytes: number | null
+    checkedBytes: number | null
     totalBytes: number | null
     downloadBps: number | null
     storageUploadBps: number | null
@@ -572,6 +574,7 @@ function toRow(row: {
             stage: download.stage as RequestDownloadRecord['stage'],
             downloadedBytes: download.downloadedBytes ?? 0,
             storageUploadedBytes: download.storageUploadedBytes ?? 0,
+            checkedBytes: download.checkedBytes,
             totalBytes: download.totalBytes,
             downloadBps: download.downloadBps ?? 0,
             storageUploadBps: download.storageUploadBps ?? 0,

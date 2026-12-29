@@ -13,7 +13,7 @@ import {
 } from '@/shared/api'
 import { isLiveConnected } from '@/shared/lib/live'
 import { queryKeys } from '@/shared/lib/query-keys'
-import { transferPercent } from '@/shared/lib/transfer'
+import { transferMovedBytes, transferPercent, transferStage } from '@/shared/lib/transfer'
 
 const pageSize = 30
 const pollIntervalMs = 5_000
@@ -58,12 +58,13 @@ export function requestProgress(request: RequestSummary): number | null {
 // [spec: requests/upload-progress-shown]
 export function requestTransfer({ download }: RequestSummary) {
   if (!download) return null
-  const uploading = download.stage === 'uploading'
+  const stage = transferStage(download)
+  const bps = { downloading: download.downloadBps, checking: 0, uploading: download.storageUploadBps }[stage]
   return {
-    uploading,
-    movedBytes: uploading ? download.storageUploadedBytes : download.downloadedBytes,
+    stage,
+    movedBytes: transferMovedBytes(download),
     totalBytes: download.totalBytes,
-    bps: download.status === 'running' ? (uploading ? download.storageUploadBps : download.downloadBps) : 0,
+    bps: download.status === 'running' ? bps : 0,
   }
 }
 

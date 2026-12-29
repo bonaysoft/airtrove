@@ -134,6 +134,7 @@ function task(status: DownloadSummary['status']): DownloadSummary {
     status,
     downloadedBytes: 0,
     storageUploadedBytes: 0,
+    checkedBytes: null,
     totalBytes: 100,
     downloadBps: 0,
     storageUploadBps: 0,

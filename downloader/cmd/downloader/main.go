@@ -543,6 +543,7 @@ func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
 		AgentCommit:        buildCommit(),
 		PingInterval:       cfg.PingInterval,
 		MaxConcurrentTasks: cfg.MaxConcurrentTasks,
+		ProgressInterval:   cfg.ProgressInterval,
 		Logger:             logger,
 		OnRevoked: func(attachment node.Attachment, status int) {
 			logger.Warn("attachment revoked", "instance", attachment.InstanceURL, "downloaderId", attachment.DownloaderID, "source", attachment.Source, "status", status)

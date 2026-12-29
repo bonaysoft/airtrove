@@ -309,6 +309,7 @@ export const downloads = sqliteTable(
     stage: text('stage', { enum: DOWNLOAD_STAGES }),
     downloadedBytes: integer('downloaded_bytes').notNull().default(0),
     storageUploadedBytes: integer('storage_uploaded_bytes').notNull().default(0),
+    checkedBytes: integer('checked_bytes'),
     totalBytes: integer('total_bytes'),
     downloadBps: integer('download_bps').notNull().default(0),
     storageUploadBps: integer('storage_upload_bps').notNull().default(0),

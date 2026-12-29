@@ -138,6 +138,7 @@ describe('AdminOverviewPage', () => {
         seeders: null,
         downloadedBytes: 100,
         storageUploadedBytes: 100,
+        checkedBytes: null,
         totalBytes: 100,
       })
     })

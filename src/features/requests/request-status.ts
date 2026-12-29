@@ -59,6 +59,12 @@ export function retryLabel(nextSearchAt: string | null, t: Translate): string | 
   return t('requestRetryAt', { time: dayjs(nextSearchAt).format('HH:mm') })
 }
 
+const TRANSFER_LINE = {
+  downloading: 'requestLineArrivingPercent',
+  checking: 'requestLineCheckingPercent',
+  uploading: 'requestLineUploadingPercent',
+} as const
+
 export function requestLine(request: RequestSummary, t: Translate, language: string): string {
   switch (request.stage) {
     case 'pending':
@@ -74,9 +80,7 @@ export function requestLine(request: RequestSummary, t: Translate, language: str
     case 'downloading': {
       const progress = requestProgress(request)
       if (progress === null) return t('requestLineArriving')
-      return t(requestTransfer(request)?.uploading ? 'requestLineUploadingPercent' : 'requestLineArrivingPercent', {
-        percent: progress,
-      })
+      return t(TRANSFER_LINE[requestTransfer(request)?.stage ?? 'downloading'], { percent: progress })
     }
     case 'filing':
       return t('requestLineFiling')
