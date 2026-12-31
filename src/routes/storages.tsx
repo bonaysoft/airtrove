@@ -10,7 +10,7 @@ import { AdminGlyph, GlyphTile } from '@/features/admin/admin-glyphs'
 import { AdminBar, AdminMain, AdminSection, adminButtonLightClass, adminCardClass } from '@/features/admin/admin-ui'
 import { CookieCloudSheet, CookieCloudTrigger } from '@/features/admin/cookie-cloud-sheet'
 import { EditStorageSheet } from '@/features/admin/edit-storage-sheet'
-import { PlaybackLineSheet } from '@/features/admin/playback-line-sheet'
+import { StorageLineSheet } from '@/features/admin/playback-line-sheet'
 import { StorageCards } from '@/features/admin/storage-cards'
 import { StorageRoutingTab } from '@/features/admin/storage-routing-tab'
 import { useProGate } from '@/features/license/pro-gate'
@@ -39,6 +39,7 @@ export function StoragesPage() {
   const [cookieCloudOpen, setCookieCloudOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [editStorage, setEditStorage] = useState<StorageSummary | null>(null)
+  const [upload, setUpload] = useState(false)
   const [lineStorage, setLineStorage] = useState<StorageSummary | null>(null)
   const [lineOpen, setLineOpen] = useState(false)
   const [scanStorageId, setScanStorageId] = useState<string | null>(null)
@@ -194,7 +195,13 @@ export function StoragesPage() {
           onHealthChecked={applyHealth}
         />
 
-        <PlaybackLineSheet storage={lineStorage} open={lineOpen} onOpenChange={setLineOpen} onUpdated={handleUpdated} />
+        <StorageLineSheet
+          upload={upload}
+          storage={lineStorage}
+          open={lineOpen}
+          onOpenChange={setLineOpen}
+          onUpdated={handleUpdated}
+        />
 
         {shownScan?.scan ? (
           <StorageScanDialog
@@ -247,7 +254,8 @@ export function StoragesPage() {
                   onScan: (item, mode) => startScan.mutate({ storageId: item.id, mode }),
                   onShowScan: (item) => setScanStorageId(item.id),
                   onCheck: (item) => void handleHealthCheck(item.id),
-                  onChooseLine: (item) => {
+                  onChooseLine: (item, upload = false) => {
+                    setUpload(upload)
                     setLineStorage(item)
                     setLineOpen(true)
                   },

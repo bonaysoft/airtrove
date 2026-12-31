@@ -24122,6 +24122,247 @@
         }
       }
     },
+    "/storages/{storageId}/upload-tests": {
+      "post": {
+        "operationId": "createStorageUploadTest",
+        "summary": "Time one test part from a download node and discard the upload",
+        "tags": [
+          "configuration"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "x-local-role": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "storageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "downloaderId",
+                  "route"
+                ],
+                "properties": {
+                  "downloaderId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "route": {
+                    "type": "string",
+                    "enum": [
+                      "direct",
+                      "airtrove",
+                      "wnam",
+                      "enam",
+                      "weur",
+                      "eeur",
+                      "apac",
+                      "apac-ne",
+                      "apac-se",
+                      "oc"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Transfer time measured by the node and the relay location when known",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "sizeBytes",
+                    "elapsedMs",
+                    "colo"
+                  ],
+                  "properties": {
+                    "sizeBytes": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "elapsedMs": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "colo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/upload-test-parts/{id}": {
+      "put": {
+        "operationId": "replaceUploadTestPart",
+        "summary": "Stream the test part using its short-lived grant",
+        "tags": [
+          "downloads"
+        ],
+        "security": [
+          {
+            "uploadBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ConditionalIfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The drive accepted the test part",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "X-Airtrove-Colo": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/storages/{storageId}/playback-sample": {
       "get": {
         "operationId": "getStoragePlaybackSample",
@@ -28335,7 +28576,7 @@
     "/downloads/{downloadId}/uploads/{uploadId}/parts/{partNumber}": {
       "put": {
         "operationId": "replaceDownloadUploadPart",
-        "summary": "Stream one authorized part to a drive requiring an account token",
+        "summary": "Stream one authorized part along the selected upload line",
         "description": "Use the bearer in this part’s grant. The part number and Content-Length must match. The instance sends the bytes to the drive and returns the confirmed ETag.",
         "tags": [
           "downloads"
@@ -45218,6 +45459,26 @@
           "cookieCloud": {
             "type": "boolean"
           },
+          "uploadRoute": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "direct",
+              "airtrove",
+              "wnam",
+              "enam",
+              "weur",
+              "eeur",
+              "apac",
+              "apac-ne",
+              "apac-se",
+              "oc",
+              null
+            ],
+            "description": "The upload line for new sessions. Null when the drive has no choice."
+          },
           "playbackRoute": {
             "type": [
               "string",
@@ -50309,6 +50570,21 @@
           },
           "isEnabled": {
             "type": "boolean"
+          },
+          "uploadRoute": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "airtrove",
+              "wnam",
+              "enam",
+              "weur",
+              "eeur",
+              "apac",
+              "apac-ne",
+              "apac-se",
+              "oc"
+            ]
           },
           "playbackRoute": {
             "type": "string",

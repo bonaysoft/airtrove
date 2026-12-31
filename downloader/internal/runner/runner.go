@@ -39,6 +39,7 @@ type DirectUploader interface {
 type Config struct {
 	DownloadDir   string
 	Scope         string
+	InstanceURL   string
 	Version       string
 	PartSizeBytes int64
 	Logger        *slog.Logger
@@ -171,6 +172,7 @@ type Runner struct {
 	sender   Sender
 	logger   *slog.Logger
 
+	probe         sync.Mutex
 	mu            sync.Mutex
 	active        map[string]*activeTask
 	paused        map[string]*pausedTask

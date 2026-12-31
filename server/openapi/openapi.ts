@@ -81,6 +81,7 @@ import {
   PLAYBACK_ROUTES,
   STORAGE_DIRECTORY_KEYS,
   STORAGE_KINDS,
+  UPLOAD_ROUTES,
 } from '@shared/types/storage'
 import {
   AUTHOR_FOLLOW_FORMATS,
@@ -452,6 +453,64 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/storages': storageCollectionPath(),
       '/storages/{storageId}': storageItemPath(),
       '/storages/{storageId}/health': storageHealthPath(),
+      '/storages/{storageId}/upload-tests': {
+        post: {
+          operationId: 'createStorageUploadTest',
+          summary: 'Time one test part from a download node and discard the upload',
+          tags: ['configuration'],
+          security: sessionSecurity,
+          'x-local-role': 'admin',
+          parameters: [...parameters, pathParameter('storageId', { type: 'string', format: 'uuid' })],
+          requestBody: {
+            required: true,
+            content: json({
+              type: 'object',
+              additionalProperties: false,
+              required: ['downloaderId', 'route'],
+              properties: {
+                downloaderId: { type: 'string', format: 'uuid' },
+                route: { type: 'string', enum: UPLOAD_ROUTES },
+              },
+            }),
+          },
+          responses: {
+            '200': {
+              description: 'Transfer time measured by the node and the relay location when known',
+              headers: headers(),
+              content: json({
+                type: 'object',
+                required: ['sizeBytes', 'elapsedMs', 'colo'],
+                properties: {
+                  sizeBytes: { type: 'integer', minimum: 1 },
+                  elapsedMs: { type: 'integer', minimum: 1 },
+                  colo: { type: ['string', 'null'] },
+                },
+              }),
+            },
+            ...errors,
+          },
+        },
+      },
+      '/upload-test-parts/{id}': {
+        put: {
+          operationId: 'replaceUploadTestPart',
+          summary: 'Stream the test part using its short-lived grant',
+          tags: ['downloads'],
+          security: [{ uploadBearer: [] }],
+          parameters: [...parameters, pathParameter('id', { type: 'string', format: 'uuid' })],
+          requestBody: {
+            required: true,
+            content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
+          },
+          responses: {
+            '204': {
+              description: 'The drive accepted the test part',
+              headers: { ...headers(), 'X-Airtrove-Colo': { schema: { type: 'string' } } },
+            },
+            ...errors,
+          },
+        },
+      },
       '/storages/{storageId}/playback-sample': storagePlaybackSamplePath(),
       '/zpan-authorization': zpanAuthorizePath(),
       '/storages/zpan/callback': zpanCallbackPath(),
@@ -5638,6 +5697,11 @@ function schemas() {
         isEnabled: { type: 'boolean' },
         credentialsConfigured: { type: 'boolean' },
         cookieCloud: { type: 'boolean' },
+        uploadRoute: {
+          type: ['string', 'null'],
+          enum: [...UPLOAD_ROUTES, null],
+          description: 'The upload line for new sessions. Null when the drive has no choice.',
+        },
         playbackRoute: {
           type: ['string', 'null'],
           enum: [...PLAYBACK_ROUTES, null],
@@ -7179,6 +7243,7 @@ function schemas() {
         forcePathStyle: { type: 'boolean' },
         isDefault: { type: 'boolean' },
         isEnabled: { type: 'boolean' },
+        uploadRoute: { type: 'string', enum: UPLOAD_ROUTES },
         playbackRoute: { type: 'string', enum: PLAYBACK_ROUTES },
         credentials: {
           type: ['object', 'null'],
@@ -10041,7 +10106,7 @@ function downloadUploadPartPath() {
   return {
     put: {
       operationId: 'replaceDownloadUploadPart',
-      summary: 'Stream one authorized part to a drive requiring an account token',
+      summary: 'Stream one authorized part along the selected upload line',
       description:
         'Use the bearer in this part’s grant. The part number and Content-Length must match. The instance sends the bytes to the drive and returns the confirmed ETag.',
       tags: ['downloads'],

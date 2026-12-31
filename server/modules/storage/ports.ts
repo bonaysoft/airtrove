@@ -14,6 +14,7 @@ import type {
   StorageDirectories,
   StorageKind,
   StorageScanFileMedia,
+  UploadRoute,
 } from '@shared/types/storage'
 
 export interface StorageOptions {
@@ -22,6 +23,7 @@ export interface StorageOptions {
   folderPath?: string
   cookieCloud?: boolean
   playbackRoute?: PlaybackRoute
+  uploadRoute?: UploadRoute
 }
 
 export interface StorageConfig {
@@ -559,6 +561,7 @@ export interface CookieCloudClient {
 }
 
 export interface StorageDeps {
+  driveRelay?: (region: RelayRegion) => typeof fetch
   storagesRepo?: StoragesRepo
   storageGateways?: Partial<Record<StorageKind, StorageGateway>>
   storedFileAccessCache?: StoredFileAccessCache
@@ -574,6 +577,7 @@ export interface StorageDeps {
 }
 
 export interface Storage {
+  driveRelay: (region: RelayRegion) => typeof fetch
   storagesRepo: StoragesRepo
   storageGateways: Partial<Record<StorageKind, StorageGateway>>
   storedFileProxy: StoredFileProxy

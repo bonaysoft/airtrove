@@ -13,6 +13,23 @@ export function createDownloaderHubGateway(namespace: DurableObjectNamespace): D
       return (await response.json()) as DownloaderHubStatus
     },
 
+    async testUpload(downloaderId, input) {
+      const response = await post(hub(namespace, downloaderId), '/test-upload', input)
+      const { reason, result } = (await response.json()) as {
+        reason?: string
+        result?: { elapsedMs: number; colo: string | null }
+      }
+      if (reason) throw new Error(reason)
+      if (
+        !result ||
+        !Number.isSafeInteger(result.elapsedMs) ||
+        result.elapsedMs < 1 ||
+        (result.colo !== null && (typeof result.colo !== 'string' || !/^[A-Z]{3}$/u.test(result.colo)))
+      )
+        throw new Error('failed')
+      return { elapsedMs: result.elapsedMs, colo: result.colo }
+    },
+
     async callNode(downloaderId, downloadId, calls, timeoutMs) {
       const response = await post(hub(namespace, downloaderId), '/rpc', { downloadId, calls, timeoutMs })
       return (await response.json()) as NodeRpcAnswer

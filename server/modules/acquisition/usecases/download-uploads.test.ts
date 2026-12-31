@@ -25,6 +25,7 @@ import {
   openDownloadUploadChallenge,
   submitDownloadManifest,
 } from './download-uploads'
+import { relayUploadPart } from './upload-relay'
 
 const getBook = vi.hoisted(() => vi.fn())
 const published: DomainEvent[] = []
@@ -259,6 +260,79 @@ describe('download upload usecases', () => {
     })
     return entry
   }
+
+  it('[spec: upload-lines/route] seals initial and renewed grants for the line selected at upload creation', async () => {
+    const { deps, storage, storageGateway } = await createUploadDeps()
+    storage.kind = 'aliyundrive'
+    storage.credentialsEncrypted = await encryptConnectorPayload(SECRET, {
+      clientId: 'app',
+      clientSecret: 'secret',
+      refreshToken: 'refresh',
+    })
+    const part = {
+      partNumber: 1,
+      url: 'https://drive.test/path?key=private',
+      method: 'PUT' as const,
+      expiresAt: Date.now() + 300000,
+      headers: { Authorization: 'provider-secret' },
+    }
+    deps.storageGateways = {
+      aliyundrive: {
+        ...storageGateway,
+        listFiles: vi.fn(),
+        locateUpload: vi.fn(),
+        createMultipartUpload: async () => ({ providerUploadId: 'session', initialParts: [part] }),
+      },
+    }
+    const scope = { ...claims, resourceUrl: 'https://app.test/api' }
+    storage.options.uploadRoute = 'apac-se'
+    const { upload } = await submitOne(deps, { claims: scope })
+    storage.options.uploadRoute = 'direct'
+    const renewed = await createDownloadUploadPartGrants(deps, SECRET, scope, scope.downloadId, upload.id, [2])
+    const send = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      expect(await new Response(init?.body).bytes()).toHaveLength(50)
+      return new Response(null, { headers: { ETag: '"accepted"' } })
+    })
+    deps.driveRelay = vi.fn(() => send as typeof fetch)
+    vi.stubGlobal(
+      'FixedLengthStream',
+      class extends TransformStream {
+        constructor(length: number) {
+          super()
+          expect(length).toBe(50)
+        }
+      },
+    )
+    try {
+      for (const grant of [upload.parts![0], renewed.grants[0]]) {
+        expect(grant.url).toBe(
+          `${scope.resourceUrl}/downloads/download-1/uploads/${upload.id}/parts/${grant.partNumber}`,
+        )
+        expect(JSON.stringify(grant)).not.toMatch(/private|provider-secret/)
+        const request = {
+          downloadId: scope.downloadId,
+          uploadId: upload.id,
+          partNumber: grant.partNumber,
+          token: grant.headers!.Authorization.slice(12),
+          body: new Response(new Uint8Array(50)).body!,
+          size: 50,
+        }
+        await expect(relayUploadPart(deps, SECRET, { ...request, size: 51 })).rejects.toBeInstanceOf(
+          UploadTokenScopeMismatchError,
+        )
+        await expect(relayUploadPart(deps, SECRET, request)).resolves.toBe('"accepted"')
+      }
+      expect(deps.driveRelay).toHaveBeenCalledWith('apac-se')
+      expect(send).toHaveBeenNthCalledWith(
+        1,
+        part.url,
+        expect.objectContaining({ headers: part.headers, method: 'PUT', redirect: 'manual' }),
+      )
+      expect(send).toHaveBeenNthCalledWith(2, 'https://s3.example.test/media/part/2', expect.anything())
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 
   async function withDrive(kind: '115' | 'baidu', gateway: Partial<StorageGateway>) {
     const { deps, storage, storageGateway, getDownload } = await createUploadDeps()

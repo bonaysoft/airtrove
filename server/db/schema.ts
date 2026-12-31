@@ -42,7 +42,7 @@ import {
 import { HOSTED_ATTACHMENT_STATUSES, HOSTED_QUEUE_REASONS } from '@shared/types/platform'
 import { REQUEST_FULFILMENT_STATES, REQUEST_STATUSES } from '@shared/types/requests'
 import { BOOK_ANNOTATION_COLORS } from '@shared/types/shelf'
-import { STORAGE_KINDS } from '@shared/types/storage'
+import { STORAGE_KINDS, UPLOAD_ROUTES } from '@shared/types/storage'
 import type { ConnectorPlaylist, SubscriptionCheckResult } from '@shared/types/subscriptions'
 import {
   AUTHOR_FOLLOW_FORMATS,
@@ -698,6 +698,7 @@ export const downloadUploads = sqliteTable(
     totalBytes: integer('total_bytes').notNull(),
     partSizeBytes: integer('part_size_bytes').notNull(),
     partCount: integer('part_count').notNull(),
+    uploadRoute: text('upload_route', { enum: UPLOAD_ROUTES }).notNull().default('direct'),
     providerUploadId: text('provider_upload_id').notNull(),
     status: text('status', { enum: DOWNLOAD_UPLOAD_STATUSES }).notNull(),
     completedPartsJson: text('completed_parts_json').notNull().default('[]'),
@@ -711,6 +712,7 @@ export const downloadUploads = sqliteTable(
     deletedAt: integer('deleted_at'),
   },
   (table) => [
+    check('download_uploads_route_check', oneOf(table.uploadRoute, UPLOAD_ROUTES)),
     check('download_uploads_status_check', oneOf(table.status, DOWNLOAD_UPLOAD_STATUSES)),
     index('download_uploads_download_created_live_idx')
       .on(table.downloadId, table.createdAt)

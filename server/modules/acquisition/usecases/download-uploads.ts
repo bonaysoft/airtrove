@@ -38,7 +38,7 @@ import type { Deps } from './deps'
 import { type DownloadUploadTokenClaims, UploadTokenScopeMismatchError } from './download-upload-token'
 import { archiveSubject } from './kinds'
 import { failDownloadOnRefusal } from './refused-downloads'
-import { type GrantScope, relayGrants, verifyRelayedParts } from './upload-relay'
+import { type GrantScope, relayGrants, routeGrants, verifyRelayedParts } from './upload-relay'
 
 const DEFAULT_PART_SIZE_BYTES = 8 * 1024 * 1024
 const MAX_PART_SIZE_BYTES = 100 * 1024 * 1024
@@ -278,6 +278,7 @@ async function archiveManifest(
       totalBytes: placement.sizeBytes,
       partSizeBytes: effectivePartSize,
       partCount: created.partCount ?? Math.max(1, Math.ceil(placement.sizeBytes / effectivePartSize)),
+      uploadRoute: config.options.uploadRoute ?? 'direct',
       providerUploadId: created.providerUploadId,
       status: isInstant ? 'completed' : 'open',
       completedParts: created.uploadedParts ?? [],
@@ -299,6 +300,7 @@ async function archiveManifest(
         partSizeBytes: record.partSizeBytes,
         partCount: record.partCount,
         completedParts: record.completedParts,
+        uploadRoute: record.uploadRoute,
         providerUploadId: record.providerUploadId,
         status: record.status,
         resultEtag: record.resultEtag,
@@ -326,7 +328,12 @@ async function archiveManifest(
       continue
     }
     const session = created.initialParts
-      ? toSession(record, created.initialParts.slice(0, MAX_INITIAL_GRANTS), gateway, needsPartHashState)
+      ? toSession(
+          record,
+          await routeGrants(config, claims, record, created.initialParts.slice(0, MAX_INITIAL_GRANTS)),
+          gateway,
+          needsPartHashState,
+        )
       : await resumeSession(gateway, config, record, claims, undefined, needsPartHashState)
     entries.push({ sourcePath: placement.sourcePath, upload: session })
   }
@@ -513,29 +520,29 @@ async function presignPartBatch(
   sha1States?: string[],
 ): Promise<DownloadUploadPartGrant[]> {
   if (gateway.relayPart) return relayGrants(gateway, config, claims, upload, partNumbers)
-  if (gateway.presignUploadParts) {
-    return gateway.presignUploadParts(config, {
-      objectKey: upload.objectKey,
-      providerUploadId: upload.providerUploadId,
-      partNumbers,
-      partSizeBytes: upload.partSizeBytes,
-      totalBytes: upload.totalBytes,
-      expiresInSeconds: DEFAULT_GRANT_TTL_SECONDS,
-      ...(sha1States ? { sha1States } : {}),
-    })
-  }
-  return Promise.all(
-    partNumbers.map((partNumber) =>
-      gateway.presignUploadPart(config, {
+  const grants = gateway.presignUploadParts
+    ? await gateway.presignUploadParts(config, {
         objectKey: upload.objectKey,
         providerUploadId: upload.providerUploadId,
-        partNumber,
+        partNumbers,
         partSizeBytes: upload.partSizeBytes,
         totalBytes: upload.totalBytes,
         expiresInSeconds: DEFAULT_GRANT_TTL_SECONDS,
-      }),
-    ),
-  )
+        ...(sha1States ? { sha1States } : {}),
+      })
+    : await Promise.all(
+        partNumbers.map((partNumber) =>
+          gateway.presignUploadPart(config, {
+            objectKey: upload.objectKey,
+            providerUploadId: upload.providerUploadId,
+            partNumber,
+            partSizeBytes: upload.partSizeBytes,
+            totalBytes: upload.totalBytes,
+            expiresInSeconds: DEFAULT_GRANT_TTL_SECONDS,
+          }),
+        ),
+      )
+  return routeGrants(config, claims, upload, grants)
 }
 
 function normalizePartSize(requested: number | undefined, totalBytes: number): number {

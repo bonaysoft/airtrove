@@ -573,7 +573,7 @@ type RpcNotification struct {
 	Params []Aria2Event `json:"params"`
 }
 
-// A JSON-RPC 2.0 request for one of aria2's methods.
+// A JSON-RPC 2.0 request for an aria2 method or an instance-only upload test.
 type RpcRequest struct {
 	// ID corresponds to the JSON schema field "id".
 	ID json.RawMessage `json:"id"`
@@ -858,6 +858,25 @@ type TorrentFile struct {
 	// Path corresponds to the JSON schema field "path".
 	Path string `json:"path"`
 }
+
+// Single argument of the instance-only airtrove.testUpload RPC for a node
+// advertising upload_test. PUT size bytes of the repeated hex-decoded seed to a
+// signed part URL. Success returns elapsedMs and colo.
+type UploadTest struct {
+	// Headers corresponds to the JSON schema field "headers".
+	Headers UploadTestHeaders `json:"headers"`
+
+	// Seed corresponds to the JSON schema field "seed".
+	Seed string `json:"seed"`
+
+	// Size corresponds to the JSON schema field "size".
+	Size int `json:"size"`
+
+	// URL corresponds to the JSON schema field "url".
+	URL string `json:"url"`
+}
+
+type UploadTestHeaders map[string]string
 
 type UsageReport struct {
 	// AttachmentID corresponds to the JSON schema field "attachmentId".

@@ -2,7 +2,7 @@ import { ResourceConflictError, ResourceUpstreamError, StaleWriteError } from '@
 import { hashSecret } from '@server/modules/identity'
 import { decryptConnectorPayload } from '@server/modules/platform'
 import { resolveStorageConfig, type StorageConfig, type StorageGateway } from '@server/modules/storage'
-import type { DownloadUploadPartGrant } from '@shared/types/storage'
+import { type DownloadUploadPartGrant, type UploadRoute, uploadRoutesOf } from '@shared/types/storage'
 import type { DownloadUploadPartRecord, DownloadUploadRecord } from '../ports'
 import type { Deps } from './deps'
 import {
@@ -15,6 +15,7 @@ export type GrantScope = DownloadUploadTokenClaims & { resourceUrl?: string }
 
 interface PartGrant extends Omit<DownloadUploadTokenClaims, 'exp'> {
   purpose: 'drive-upload-part'
+  destination?: { route: UploadRoute; url: string; headers?: Record<string, string> }
   kind: StorageConfig['kind']
   uploadId: string
   session: string
@@ -34,9 +35,24 @@ export async function relayGrants(
   upload: DownloadUploadRecord,
   partNumbers: number[],
 ): Promise<DownloadUploadPartGrant[]> {
+  if (!gateway.relayPart) throw new UploadTokenScopeMismatchError()
+  const held = new Set(upload.completedParts.map(({ partNumber }) => partNumber))
+  return sealParts(
+    config,
+    scope,
+    upload,
+    partNumbers.filter((n) => !held.has(n)).map((partNumber) => ({ partNumber })),
+  )
+}
+
+async function sealParts(
+  config: StorageConfig,
+  scope: GrantScope,
+  upload: DownloadUploadRecord,
+  parts: Array<{ partNumber: number; destination?: PartGrant['destination']; expiresAt?: number }>,
+) {
   const vault = config.uploadState
   if (
-    !gateway.relayPart ||
     !vault ||
     !scope.resourceUrl ||
     scope.storageId !== vault.storageId ||
@@ -44,35 +60,34 @@ export async function relayGrants(
     scope.downloadId !== upload.downloadId
   )
     throw new UploadTokenScopeMismatchError()
-  const expiresAt = Math.min(scope.exp, upload.expiresAt, Date.now() + 15 * 60_000)
+  const limit = Math.min(scope.exp, upload.expiresAt, Date.now() + 15 * 60_000)
   const session = await hashSecret(upload.providerUploadId)
-  const held = new Set(upload.completedParts.map(({ partNumber }) => partNumber))
   return Promise.all(
-    partNumbers
-      .filter((number) => !held.has(number))
-      .map(async (partNumber) => {
-        const size = sizeOf(upload, partNumber)
-        const sealed = await vault.seal({
-          purpose: 'drive-upload-part',
-          kind: config.kind,
-          downloadId: scope.downloadId,
-          storageId: scope.storageId,
-          downloaderId: scope.downloaderId,
-          userId: scope.userId,
-          uploadId: upload.id,
-          session,
-          partNumber,
-          size,
-          expiresAt,
-        } satisfies PartGrant)
-        return {
-          url: `${scope.resourceUrl}/downloads/${upload.downloadId}/uploads/${upload.id}/parts/${partNumber}`,
-          method: 'PUT' as const,
-          partNumber,
-          expiresAt,
-          headers: { Authorization: `Bearer part_${sealed}`, 'Content-Type': 'application/octet-stream' },
-        }
-      }),
+    parts.map(async ({ partNumber, destination, expiresAt: deadline }) => {
+      const expiresAt = Math.min(limit, deadline ?? limit)
+      const size = sizeOf(upload, partNumber)
+      const sealed = await vault.seal({
+        purpose: 'drive-upload-part',
+        destination,
+        kind: config.kind,
+        downloadId: scope.downloadId,
+        storageId: scope.storageId,
+        downloaderId: scope.downloaderId,
+        userId: scope.userId,
+        uploadId: upload.id,
+        session,
+        partNumber,
+        size,
+        expiresAt,
+      } satisfies PartGrant)
+      return {
+        url: `${scope.resourceUrl}/downloads/${upload.downloadId}/uploads/${upload.id}/parts/${partNumber}`,
+        method: 'PUT' as const,
+        partNumber,
+        expiresAt,
+        headers: { Authorization: `Bearer part_${sealed}`, 'Content-Type': 'application/octet-stream' },
+      }
+    }),
   )
 }
 
@@ -124,7 +139,7 @@ export async function relayUploadPart(
     throw new InvalidDownloadUploadTokenError()
   if (
     input.size <= 0 ||
-    input.size > 4 * 1024 * 1024 ||
+    input.size > (grant.destination ? 100 : 4) * 1024 * 1024 ||
     input.partNumber < 1 ||
     grant.downloadId !== input.downloadId ||
     grant.uploadId !== input.uploadId ||
@@ -135,7 +150,7 @@ export async function relayUploadPart(
   const key = `upload-part:${grant.uploadId}`
   const owner = crypto.randomUUID()
   const now = Date.now()
-  if (!(await deps.leases.acquire(key, owner, now, now + 5 * 60_000)))
+  if (!grant.destination && !(await deps.leases.acquire(key, owner, now, now + 5 * 60_000)))
     throw new ResourceConflictError('An upload part is already in progress.')
   try {
     const repo = deps.downloadUploadsRepo
@@ -153,17 +168,23 @@ export async function relayUploadPart(
       grant.size !== sizeOf(upload, grant.partNumber)
     )
       throw new UploadTokenScopeMismatchError()
+    if (upload.status !== 'open' || upload.expiresAt <= Date.now() || download.status !== 'running')
+      throw new ResourceConflictError('This upload is closed.')
+    if (grant.destination) {
+      if (upload.uploadRoute !== grant.destination.route) throw new UploadTokenScopeMismatchError()
+      const response = await sendGrantedPart(deps, grant.destination.route, grant.destination, input.body, input.size)
+      await response.body?.cancel()
+      if (!response.ok) return new Response(null, { status: response.status })
+      const etag = response.headers.get('ETag')
+      if (!etag && grant.kind === 'aliyundrive') return `"part-${input.partNumber}-${input.size}"`
+      if (!etag) throw new ResourceUpstreamError('The drive did not confirm this part.')
+      return etag
+    }
     const held = new Set(upload.completedParts.map((part) => part.partNumber))
     let next = 1
     while (held.has(next)) next++
-    if (
-      upload.status !== 'open' ||
-      upload.expiresAt <= Date.now() ||
-      download.status !== 'running' ||
-      grant.partNumber !== next
-    ) {
+    if (grant.partNumber !== next)
       throw new ResourceConflictError('This upload is closed or the part is out of sequence.')
-    }
     const { config } = await resolveStorageConfig(deps, secret, grant.storageId)
     const relay = grant.kind === config.kind && deps.storageGateways?.[config.kind]?.relayPart
     if (!relay) throw new UploadTokenScopeMismatchError()
@@ -183,7 +204,7 @@ export async function relayUploadPart(
     if (!(await repo.recordPart(upload, { partNumber: grant.partNumber, etag }))) throw new StaleWriteError()
     return etag
   } finally {
-    await deps.leases.release(key, owner, Date.now())
+    if (!grant.destination) await deps.leases.release(key, owner, Date.now())
   }
 }
 
@@ -196,4 +217,49 @@ export function verifyRelayedParts(upload: DownloadUploadRecord, parts: Download
   ) {
     throw new ResourceConflictError('The instance has not received these upload parts.')
   }
+}
+
+// [spec: upload-lines/route]
+export async function routeGrants(
+  config: StorageConfig,
+  scope: GrantScope,
+  upload: DownloadUploadRecord,
+  parts: DownloadUploadPartGrant[],
+) {
+  const route = upload.uploadRoute ?? 'direct'
+  if (route === 'direct') return parts
+  if (!uploadRoutesOf(config.kind).includes(route)) throw new UploadTokenScopeMismatchError()
+  return sealParts(
+    config,
+    scope,
+    upload,
+    parts.map(({ method, url, headers, partNumber, expiresAt }) => {
+      if (method !== 'PUT' || !url.startsWith('https://')) throw new UploadTokenScopeMismatchError()
+      return { partNumber, expiresAt, destination: { route, url, headers } }
+    }),
+  )
+}
+
+export async function sendGrantedPart(
+  deps: Pick<Deps, 'driveRelay'>,
+  route: UploadRoute,
+  grant: { url: string; headers?: Record<string, string> },
+  body: ReadableStream<Uint8Array>,
+  size: number,
+): Promise<Response> {
+  const send = route === 'airtrove' ? fetch : route === 'direct' ? undefined : deps.driveRelay?.(route)
+  if (!send) throw new ResourceUpstreamError('The upload line is not configured.')
+  const { readable, writable } = new FixedLengthStream(size)
+  const sent = body.pipeTo(writable)
+  const [response] = await Promise.all([
+    send(grant.url, { method: 'PUT', headers: grant.headers, body: readable, redirect: 'manual' }),
+    sent,
+  ]).catch(() => {
+    throw new ResourceUpstreamError('The drive did not receive the upload part.')
+  })
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel()
+    throw new ResourceUpstreamError('The drive redirected an upload part.')
+  }
+  return response
 }

@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest'
 import type { DownloadUploadRecord } from '../ports'
 import type { Deps } from './deps'
 import { InvalidDownloadUploadTokenError, UploadTokenScopeMismatchError } from './download-upload-token'
-import { exactBody, relayGrants, relayUploadPart, verifyRelayedParts } from './upload-relay'
+import { exactBody, relayGrants, relayUploadPart, routeGrants, verifyRelayedParts } from './upload-relay'
 
 const part = (...data: number[]) =>
   new ReadableStream<Uint8Array>({
@@ -321,4 +321,52 @@ it('rejects a malformed receipt even after a complete body and validates every h
   expect(() => verifyRelayedParts(upload, [parts[0], parts[1], { partNumber: 3, etag: value }])).toThrow(
     'has not received',
   )
+})
+
+it('[spec: upload-lines/route] forwards the granted bytes through Airtrove and strips upstream failures', async () => {
+  const { scope, upload, config, deps, request } = await setup()
+  const grant = { partNumber: 1, url: 'https://pds.uc.cn/put', method: 'PUT' as const, expiresAt: scope.exp - 1000 }
+  const drive = { ...config, kind: 'uc' as const }
+  expect(await routeGrants(drive, scope, upload, [grant])).toEqual([grant])
+  upload.uploadRoute = 'airtrove'
+  await expect(routeGrants(config, scope, upload, [grant])).rejects.toBeInstanceOf(UploadTokenScopeMismatchError)
+  await expect(routeGrants(drive, scope, upload, [{ ...grant, url: 'http://example.com' }])).rejects.toBeInstanceOf(
+    UploadTokenScopeMismatchError,
+  )
+  const [sealed] = await routeGrants(drive, scope, upload, [grant])
+  expect(sealed.expiresAt).toBe(grant.expiresAt)
+  const put = () => relayUploadPart(deps, secret, { ...request(), token: sealed.headers!.Authorization.slice(12) })
+  upload.uploadRoute = 'apac-se'
+  await expect(put()).rejects.toBeInstanceOf(UploadTokenScopeMismatchError)
+  upload.uploadRoute = 'airtrove'
+  const statuses = [403, 302, 200, 0]
+  vi.stubGlobal(
+    'FixedLengthStream',
+    class extends TransformStream {
+      constructor(size: number) {
+        super()
+        expect(size).toBe(4)
+      }
+    },
+  )
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    await new Response(init.body).bytes()
+    const status = statuses.shift()
+    if (!status) throw Error('sensitive')
+    return new Response('provider information', { status, headers: { Location: 'https://untrusted.test' } })
+  })
+  try {
+    const refused = await put()
+    expect(refused).toBeInstanceOf(Response)
+    if (typeof refused !== 'string') {
+      expect(refused.status).toBe(403)
+      expect(refused.headers.has('Location')).toBe(false)
+      expect(await refused.text()).toBe('')
+    }
+    await expect(put()).rejects.toThrow('redirected')
+    await expect(put()).rejects.toThrow('did not confirm')
+    await expect(put()).rejects.toThrow('did not receive')
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
