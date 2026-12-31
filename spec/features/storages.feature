@@ -60,7 +60,7 @@ Feature: Storages
   Scenario: A node uploads one part after another to a storage that accepts parts only in order
     Given a storage, such as Aliyun Drive, that accepts the parts of a file only in order
     When a download node uploads a large file to it
-    Then the node sends the parts one at a time, in order, instead of several at once
+    Then the drive receives the parts one at a time in order, even on a regional line
 
   @storages/parts-in-order-restarted @unit
   Scenario: A node restarted in the middle of a file starts that file over at a storage that takes parts only in order

@@ -261,6 +261,40 @@ describe('download upload usecases', () => {
     return entry
   }
 
+  it.each([
+    ['apac-se', 8, undefined],
+    ['apac-se', 9, 'sequential'],
+    ['airtrove', 8, 'sequential'],
+    ['direct', 8, 'sequential'],
+  ] as const)('[spec: upload-lines/fallback] %s with %i MiB parts', async (route, size, mode) => {
+    const { deps, storage, storageGateway } = await createUploadDeps()
+    storage.kind = 'aliyundrive'
+    storage.credentialsEncrypted = await encryptConnectorPayload(SECRET, {
+      clientId: 'app',
+      clientSecret: 'secret',
+      refreshToken: 'refresh',
+    })
+    storage.options.uploadRoute = route
+    deps.storageGateways = {
+      aliyundrive: {
+        ...storageGateway,
+        listFiles: vi.fn(),
+        locateUpload: vi.fn(),
+        uploadMode: 'sequential',
+        createMultipartUpload: async () => ({ providerUploadId: 'session' }),
+      },
+    }
+    const open = vi.fn(async () => new Response(null, { status: 204 }))
+    deps.driveRelay = () => open as typeof fetch
+    const { upload } = await submitOne(deps, {
+      sizeBytes: 40 * 1024 * 1024,
+      partSizeBytes: size * 1024 * 1024,
+      claims: { ...claims, resourceUrl: 'https://app.test/api' } as typeof claims,
+    })
+    expect(upload.uploadMode).toBe(mode)
+    expect(open).toHaveBeenCalledTimes(mode ? 0 : 1)
+  })
+
   it('[spec: upload-lines/route] seals initial and renewed grants for the line selected at upload creation', async () => {
     const { deps, storage, storageGateway } = await createUploadDeps()
     storage.kind = 'aliyundrive'
@@ -322,7 +356,7 @@ describe('download upload usecases', () => {
         )
         await expect(relayUploadPart(deps, SECRET, request)).resolves.toBe('"accepted"')
       }
-      expect(deps.driveRelay).toHaveBeenCalledWith('apac-se')
+      expect(deps.driveRelay).toHaveBeenCalledWith('apac-se', expect.objectContaining({ part: 2 }))
       expect(send).toHaveBeenNthCalledWith(
         1,
         part.url,

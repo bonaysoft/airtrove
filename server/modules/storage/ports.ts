@@ -560,8 +560,16 @@ export interface CookieCloudClient {
   fetchSessions(config: CookieCloudConfig, now?: number): Promise<CookieCloudSessions>
 }
 
+export interface UploadWindow {
+  session: string
+  part: number
+  expiresAt: number
+}
+
+export type RegionalRelay = (region: RelayRegion, window?: UploadWindow) => typeof fetch
+
 export interface StorageDeps {
-  driveRelay?: (region: RelayRegion) => typeof fetch
+  driveRelay?: RegionalRelay
   storagesRepo?: StoragesRepo
   storageGateways?: Partial<Record<StorageKind, StorageGateway>>
   storedFileAccessCache?: StoredFileAccessCache
@@ -577,7 +585,7 @@ export interface StorageDeps {
 }
 
 export interface Storage {
-  driveRelay: (region: RelayRegion) => typeof fetch
+  driveRelay: RegionalRelay
   storagesRepo: StoragesRepo
   storageGateways: Partial<Record<StorageKind, StorageGateway>>
   storedFileProxy: StoredFileProxy

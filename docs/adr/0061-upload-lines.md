@@ -18,3 +18,9 @@ A capable node times one 4 MiB PUT per line, in sequence, on an independent temp
 ## Consequences
 
 Existing nodes can use a selected line. Measuring requires a node advertising upload_test. A complete comparison sends up to 40 MiB and can wake every regional object. The administrator decides whether to switch. A timeout alone cannot establish whether the drive accepted a part, so retries stay on the chosen line.
+
+## Amendment — ordered regional uploads
+
+Aliyun Drive requires ordered writes. On long routes, waiting for each drive acknowledgement before sending the next part leaves the node idle. For multipart regional uploads with parts up to 8 MiB the node uses its existing parallel mode. A separate DriveRelay instance per region and provider session accepts a window of four parts and sends them in order. The region remains a placement hint. A playback trace need not describe the upload object's exact location.
+
+The relay owns the ordering cursor and drive receipts until the session expires. It never persists file bytes. A resumed manifest can advance the cursor from the drive's confirmed prefix. A retry can recover a lost acknowledgement. A shared playback object would couple unrelated files' memory budgets, and staging in R2 would add a second storage lifecycle. Direct and larger uploads retain the node's sequential mode.
