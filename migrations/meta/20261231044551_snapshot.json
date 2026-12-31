@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2fd313ad-65f3-4a40-8e6d-67376c53ad85",
-  "prevId": "0e8925a8-3787-4efb-9004-9e2ea9fc2417",
+  "id": "4f1091c5-ba1a-42e7-b4e7-30a2f5cb7c46",
+  "prevId": "2fd313ad-65f3-4a40-8e6d-67376c53ad85",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -869,6 +869,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "upload_route": {
+          "name": "upload_route",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'direct'"
+        },
         "provider_upload_id": {
           "name": "provider_upload_id",
           "type": "text",
@@ -999,6 +1007,10 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {
+        "download_uploads_route_check": {
+          "name": "download_uploads_route_check",
+          "value": "\"download_uploads\".\"upload_route\" IN ('direct', 'airtrove', 'wnam', 'enam', 'weur', 'eeur', 'apac', 'apac-ne', 'apac-se', 'oc')"
+        },
         "download_uploads_status_check": {
           "name": "download_uploads_status_check",
           "value": "\"download_uploads\".\"status\" IN ('open', 'completed', 'canceled')"

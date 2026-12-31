@@ -11,6 +11,7 @@ import type {
   StorageRouting,
   StorageRoutingInput,
   StorageSummary,
+  UploadRoute,
 } from '@shared/types/storage'
 import { ApiError, type ApiPage, apiRequest, jsonBody, mergePatch } from './client'
 
@@ -44,6 +45,14 @@ export async function updateStorage(storageId: string, etag: string, input: Stor
       'If-Match': etag,
     },
   })
+}
+
+export async function testUploadLine(storageId: string, downloaderId: string, route: UploadRoute, signal: AbortSignal) {
+  return apiRequest<{ elapsedMs: number; sizeBytes: number; colo: string | null }>(
+    `/api/storages/${storageId}/upload-tests`,
+    'Could not test upload line.',
+    { ...jsonBody({ downloaderId, route }), signal },
+  )
 }
 
 export async function deleteStorage(storageId: string, etag?: string) {

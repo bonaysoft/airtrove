@@ -529,6 +529,95 @@ describe('StoragesPage', () => {
     })
   })
 
+  it('keeps the line selectable when Quark cannot discard test data', async () => {
+    const drive = { ...driveStorage('quark-open', 'Quark Open', 'quark'), uploadRoute: 'direct' as const }
+    server.use(...storagesApi([drive]))
+    renderApp('/admin/storages')
+    fireEvent.click((await openStorageMenu('Quark Open')).getByRole('menuitem', { name: 'Upload line' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Upload line' }))
+    expect(dialog.getByText(/cannot cancel test uploads/)).toBeVisible()
+    expect(dialog.getByRole('button', { name: 'Test all lines' })).toBeDisabled()
+    expect(dialog.getByRole('radio', { name: /Southeast Asia/ })).toBeEnabled()
+  })
+
+  it('[spec: upload-lines/choose] measures uploads from the selected node and changes only the upload line', async () => {
+    const drive = {
+      ...driveStorage('01950000-0000-7000-8000-00000000000a', 'UC Drive', 'uc'),
+      playbackRoute: 'airtrove' as const,
+      uploadRoute: 'direct' as const,
+    }
+    const patchBodies: Array<{ id: string; body: Record<string, unknown> }> = []
+    const tested: string[] = []
+    server.use(
+      ...storagesApi([drive], { patchBodies }),
+      http.get('/api/downloaders', () =>
+        HttpResponse.json({
+          items: [
+            { id: 'nas', description: 'NAS', enabled: true, healthStatus: 'online' },
+            { id: 'north', description: 'Northern node', enabled: true, healthStatus: 'online' },
+          ],
+        }),
+      ),
+      http.post(`/api/storages/${drive.id}/upload-tests`, async ({ request }) => {
+        const { downloaderId, route } = (await request.json()) as { downloaderId: string; route: string }
+        tested.push(`${downloaderId}-${route}`)
+        if (route === 'direct') return HttpResponse.json({}, { status: 502 })
+        return HttpResponse.json({
+          elapsedMs: route === 'apac-se' ? 1000 : 2000,
+          sizeBytes: 4194304,
+          colo: route === 'apac-se' ? 'HKG' : null,
+        })
+      }),
+    )
+    renderApp('/admin/storages')
+    fireEvent.click((await openStorageMenu('UC Drive')).getByRole('menuitem', { name: 'Upload line' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Upload line' })
+    const line = (name: RegExp) => within(dialog).getByRole('radio', { name })
+    expect(line(/Direct to the drive.*In use/)).toBeChecked()
+    const picker = await within(dialog).findByText('NAS')
+    fireEvent.click(picker)
+    const northern = await screen.findByRole('option', { name: 'Northern node' })
+    fireEvent.pointerDown(northern, { pointerType: 'mouse', button: 0 })
+    fireEvent.click(northern, { detail: 1 })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Test all lines' }))
+    await waitFor(() => expect(line(/Southeast Asia/)).toHaveAccessibleName(/Fastest.*HKG.*1.00 s/))
+    expect(line(/Direct to the drive/)).toHaveAccessibleName(/Upload failed/)
+    expect(tested).toHaveLength(10)
+    expect(tested.every((value) => value.startsWith('north-'))).toBe(true)
+    expect(patchBodies).toEqual([])
+    fireEvent.click(line(/Southeast Asia/))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Switch to this line' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(patchBodies).toEqual([{ id: drive.id, body: { uploadRoute: 'apac-se' } }])
+    fireEvent.click((await openStorageMenu('UC Drive')).getByRole('menuitem', { name: 'Upload line' }))
+    expect(await screen.findByRole('radio', { name: /Southeast Asia.*In use/ })).toBeChecked()
+  })
+
+  it('[spec: upload-lines/choose] stops testing when the node cannot upload a sample', async () => {
+    const drive = {
+      ...driveStorage('01950000-0000-7000-8000-00000000000a', 'UC Drive', 'uc'),
+      uploadRoute: 'direct' as const,
+    }
+    let calls = 0
+    server.use(
+      ...storagesApi([drive]),
+      http.get('/api/downloaders', () =>
+        HttpResponse.json({ items: [{ id: 'nas', description: 'NAS', enabled: true, healthStatus: 'online' }] }),
+      ),
+      http.post(`/api/storages/${drive.id}/upload-tests`, () => {
+        calls++
+        return HttpResponse.json({}, { status: 409 })
+      }),
+    )
+    renderApp('/admin/storages')
+    fireEvent.click((await openStorageMenu('UC Drive')).getByRole('menuitem', { name: 'Upload line' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Upload line' })
+    await within(dialog).findByText('NAS')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Test all lines' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('unavailable or out of date')
+    expect(calls).toBe(1)
+  })
+
   it('[spec: cloud-drives/playback-line-tested] times the lines five at a time, marks the fastest and switches only when asked', async () => {
     const drive = {
       ...driveStorage('01950000-0000-7000-8000-00000000000a', 'PikPak', 'pikpak'),

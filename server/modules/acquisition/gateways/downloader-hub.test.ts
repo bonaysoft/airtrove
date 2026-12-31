@@ -171,3 +171,28 @@ describe('closeSessions', () => {
     expect(bodies).toEqual([{}, { keyThumbprint: 'thumb' }])
   })
 })
+
+describe('testUpload', () => {
+  const input = { seed: '01'.repeat(32), size: 1024, url: 'https://app.test/part', headers: {} }
+
+  it('returns a valid node measurement [spec: upload-lines/measure]', async () => {
+    const { namespace } = mockNamespace(async (request) => {
+      expect(new URL(request.url).pathname).toBe('/test-upload')
+      expect(await request.json()).toEqual(input)
+      return Response.json({ result: { elapsedMs: 104, colo: 'HKG' } })
+    })
+    expect(await createDownloaderHubGateway(namespace).testUpload?.('dl-1', input)).toEqual({
+      elapsedMs: 104,
+      colo: 'HKG',
+    })
+  })
+
+  it.each([
+    { reason: 'unsupported' },
+    { result: { elapsedMs: 0, colo: null } },
+    { result: { elapsedMs: 2, colo: 'Bogus' } },
+  ])('rejects a failed or malformed measurement %o', async (reply) => {
+    const { namespace } = mockNamespace(async () => Response.json(reply))
+    await expect(createDownloaderHubGateway(namespace).testUpload?.('dl-1', input)).rejects.toThrow()
+  })
+})

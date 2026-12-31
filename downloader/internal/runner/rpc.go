@@ -11,6 +11,18 @@ import (
 
 // [spec: downloads/nodes/rpc-answers-own-instance-only]
 func (r *Runner) OnRPCRequest(ctx context.Context, req protocol.RpcRequest) {
+	if req.Method == "airtrove.testUpload" {
+		if !r.probe.TryLock() {
+			r.emit(ctx, probeError(req, false))
+			return
+		}
+		go func() {
+			reply := r.testUpload(ctx, req)
+			r.probe.Unlock()
+			r.emit(ctx, reply)
+		}()
+		return
+	}
 	r.emit(ctx, r.rpc.Respond(req))
 }
 

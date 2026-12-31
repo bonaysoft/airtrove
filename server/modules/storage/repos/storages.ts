@@ -1,7 +1,7 @@
 import type { createDb } from '@server/db/client'
 import { createFailureStreaks } from '@server/db/failure-streaks'
 import { type StorageRow, storages } from '@server/db/schema'
-import { PLAYBACK_ROUTES, STORAGE_DIRECTORY_KEYS, type StorageDirectories } from '@shared/types/storage'
+import { PLAYBACK_ROUTES, STORAGE_DIRECTORY_KEYS, type StorageDirectories, UPLOAD_ROUTES } from '@shared/types/storage'
 import { and, asc, count, eq, exists, isNull, lt, ne, or } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import type { StorageOptions, StorageRecord, StoragesRepo } from '../ports'
@@ -221,6 +221,7 @@ function toRecord(row: StorageRow): StorageRecord {
   const directories = parseStoredDirectories(parsed.directories)
   const folderPath =
     typeof parsed.folderPath === 'string' && parsed.folderPath.trim() ? parsed.folderPath.trim() : undefined
+  const uploadRoute = UPLOAD_ROUTES.find((route) => route === parsed.uploadRoute)
   const playbackRoute = PLAYBACK_ROUTES.find((route) => route === parsed.playbackRoute)
   return {
     id: row.id,
@@ -236,6 +237,7 @@ function toRecord(row: StorageRow): StorageRecord {
       forcePathStyle: parsed.forcePathStyle !== false,
       ...(directories ? { directories } : {}),
       ...(folderPath ? { folderPath } : {}),
+      ...(uploadRoute ? { uploadRoute } : {}),
       ...(playbackRoute ? { playbackRoute } : {}),
     },
     isDefault: row.isDefault,

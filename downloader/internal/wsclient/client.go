@@ -118,6 +118,7 @@ func New(cfg Config, handler Handler) (*Client, error) {
 			protocol.SourceTypeHTTP,
 			"multipart_upload",
 			"content_range_upload",
+			"upload_test",
 		}
 	}
 	if cfg.AgentVersion == "" {

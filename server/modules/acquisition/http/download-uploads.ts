@@ -20,6 +20,7 @@ import {
   submitDownloadManifest,
 } from '../usecases/download-uploads'
 import { relayUploadPart } from '../usecases/upload-relay'
+import { forwardTest } from '../usecases/upload-test'
 import type { AcquisitionEnv } from './env'
 
 const downloadIdParamSchema = z.object({ downloadId: z.string().uuid() })
@@ -209,7 +210,8 @@ export function registerDownloadUploadRoutes(routes: Hono<AcquisitionEnv>) {
       return problem(c, 422, 'validation-error', 'Expected one unencoded upload part of a known length.')
     try {
       const etag = await relayUploadPart(c.get('deps'), credentialsSecret(c), { ...params.data, size, body, token })
-      c.header('Cache-Control', 'private, no-store')
+      if (etag instanceof Response) return etag
+      c.header('Cache-Control', 'private, no-store, no-transform')
       c.header('ETag', etag.startsWith('"') ? etag : `"${etag}"`)
       return c.body(null, 204)
     } catch (error) {
@@ -440,4 +442,33 @@ function credentialsSecret(c: Context<AcquisitionEnv>): string {
     throw new Error('The connector credentials secret must be at least 32 characters.')
   }
   return secret
+}
+
+export function registerUploadTestPart(routes: Hono<AcquisitionEnv>) {
+  routes.put('/upload-test-parts/:id', async (c) => {
+    const token = /^Bearer (\S+)$/iu.exec(c.req.header('Authorization') ?? '')?.[1]
+    const request = c.req.raw
+    try {
+      const result =
+        token &&
+        request.body &&
+        (await forwardTest(
+          c.get('deps'),
+          credentialsSecret(c),
+          c.req.param('id'),
+          token,
+          request.body,
+          Number(c.req.header('Content-Length')),
+          request.cf?.colo as string | undefined,
+        ))
+      if (!result) {
+        c.header('WWW-Authenticate', 'Bearer realm="upload"')
+        return problem(c, 401, 'invalid-token', 'Invalid upload test grant.')
+      }
+      if (result.colo) c.header('X-Airtrove-Colo', result.colo)
+      return c.body(null, 204)
+    } catch {
+      return problem(c, 502, 'upload-test-failed', 'The upload test could not finish.')
+    }
+  })
 }

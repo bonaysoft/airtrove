@@ -4,6 +4,7 @@ import type { FailureStreaks } from '@server/kernel/health'
 import type { HostedUsageRecord } from '@server/modules/platform'
 import type { CopyProgress } from '@server/modules/storage'
 import type { DownloadStatus } from '@shared/downloads'
+import type { UploadTest } from '@shared/node-channel'
 import type {
   CreateDownloadInput,
   DownloaderInput,
@@ -25,6 +26,7 @@ import type {
 import type { RequestKind } from '@shared/types/common'
 import type { MusicExternalId } from '@shared/types/metadata'
 import type { HostedAttachment } from '@shared/types/platform'
+import type { UploadRoute } from '@shared/types/storage'
 import type { TorrentLookUp } from './domain/checked-pieces'
 import type { DownloadRecord } from './domain/download'
 import type { StreamLayout } from './domain/download-stream'
@@ -511,6 +513,7 @@ export interface DownloadUploadRecord {
   totalBytes: number
   partSizeBytes: number
   partCount: number
+  uploadRoute?: UploadRoute
   providerUploadId: string
   status: DownloadUploadStatus
   completedParts: DownloadUploadPartRecord[]
@@ -555,6 +558,7 @@ export interface DownloadUploadsRepo {
       | 'partSizeBytes'
       | 'partCount'
       | 'completedParts'
+      | 'uploadRoute'
       | 'providerUploadId'
       | 'status'
       | 'resultEtag'
@@ -587,6 +591,7 @@ export interface AgentTaskAssignment {
 }
 
 export interface DownloaderHubStatus {
+  supportsUploadTest?: boolean
   online: boolean
   connectionCount: number
   connectedAt: string | null
@@ -595,6 +600,7 @@ export interface DownloaderHubStatus {
 }
 
 export interface DownloaderHubGateway {
+  testUpload?(downloaderId: string, input: UploadTest): Promise<{ elapsedMs: number; colo: string | null }>
   getStatus(downloaderId: string): Promise<DownloaderHubStatus>
   callNode(
     downloaderId: string,

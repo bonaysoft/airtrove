@@ -64,6 +64,13 @@ export const PLAYBACK_ROUTES = ['direct', 'airtrove', ...RELAY_REGIONS] as const
 export type PlaybackRoute = (typeof PLAYBACK_ROUTES)[number]
 export const DEFAULT_PLAYBACK_ROUTE = 'airtrove' satisfies PlaybackRoute
 
+export const UPLOAD_ROUTES = ['direct', 'airtrove', ...RELAY_REGIONS] as const
+export type UploadRoute = (typeof UPLOAD_ROUTES)[number]
+
+export function uploadRoutesOf(kind: StorageKind): readonly UploadRoute[] {
+  return kind === 'aliyundrive' || kind === 'quark' || kind === 'uc' ? UPLOAD_ROUTES : []
+}
+
 const ALWAYS_DIRECT_KINDS: readonly StorageKind[] = ['s3', 'zpan', 'onedrive']
 const BARE_LINK_KINDS: readonly StorageKind[] = ['aliyundrive', '123pan', 'mobile', 'pikpak', 'guangya']
 
@@ -103,6 +110,7 @@ export interface StorageSummary extends StorageChoice {
   credentialsConfigured: boolean
   cookieCloud?: boolean
   playbackRoute: PlaybackRoute | null
+  uploadRoute?: UploadRoute | null
   healthMessage: string | null
   healthCheckedAt: number | null
   createdAt: number
@@ -167,6 +175,7 @@ export interface StoragePatch {
   isDefault?: boolean
   isEnabled?: boolean
   playbackRoute?: PlaybackRoute
+  uploadRoute?: UploadRoute
   credentials?: Partial<StorageCredentialsInput> | null
 }
 

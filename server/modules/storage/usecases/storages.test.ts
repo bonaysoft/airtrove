@@ -1062,6 +1062,10 @@ it('[spec: cloud-drives/playback-line-chosen] keeps the chosen playback line and
     name: 'PikPak',
     credentials: { personalAccessToken: 'private' },
   })
+  expect(pikpak.uploadRoute).toBeNull()
+  await expect(updateStorage(deps, SECRET, pikpak.id, pikpak.updatedAt, { uploadRoute: 'apac' })).rejects.toMatchObject(
+    { field: 'uploadRoute' },
+  )
   expect(pikpak.playbackRoute).toBe('airtrove')
   const relayed = await updateStorage(deps, SECRET, pikpak.id, pikpak.updatedAt, { playbackRoute: 'apac-se' })
   expect(relayed?.playbackRoute).toBe('apac-se')
@@ -1345,11 +1349,15 @@ it('connects CookieCloud primary drives and auto-refreshes once when a health ch
     authMode: 'web',
   })
 
-  const updated = await updateStorage(adapter, SECRET, created.id, created.updatedAt, {
+  expect(created.uploadRoute).toBe('direct')
+  const routed = await updateStorage(adapter, SECRET, created.id, created.updatedAt, { uploadRoute: 'apac-se' })
+  expect(routed?.playbackRoute).toBe('airtrove')
+  const updated = await updateStorage(adapter, SECRET, created.id, routed!.updatedAt, {
     credentials: { cookieCloud: true },
   })
   expect(updated?.credentialsConfigured).toBe(true)
   expect(updated?.cookieCloud).toBe(true)
+  expect(updated?.uploadRoute).toBe('apac-se')
 
   cookieValue = '__pus=refreshed'
   probe.mockRejectedValueOnce(new Error(DRIVE_REAUTHORIZATION_MESSAGE))

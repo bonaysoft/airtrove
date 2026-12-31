@@ -43,6 +43,7 @@ import {
   RPC_PROTOCOL_VERSION,
   type RpcRequest,
   type TaskMetadata,
+  type UploadTest,
 } from '@shared/node-channel'
 import { closeUnlessClosed } from './sockets'
 
@@ -58,6 +59,7 @@ interface AgentSocketAttachment {
   agentVersion: string | null
   agentCommit: string | null
   protocolVersion?: number | null
+  uploadTest?: boolean
 }
 
 type AgentInboundMessage = Extract<NodeToInstanceFrame, { type: string }>
@@ -203,6 +205,17 @@ export class DownloaderHub {
       return Response.json({ delivered: sockets.length > 0 })
     }
 
+    if (request.method === 'POST' && url.pathname === '/test-upload') {
+      const sockets = this.openAgentSockets()
+      const ws = sockets.find((socket) => (socket.deserializeAttachment() as AgentSocketAttachment | null)?.uploadTest)
+      if (!ws) return Response.json({ reason: sockets.length ? 'unsupported' : 'offline' })
+      const input = (await request.json()) as UploadTest
+      const outcome = await this.requestNode(ws, 'airtrove.testUpload', [input], 35_000)
+      if (typeof outcome === 'string') return Response.json({ reason: outcome })
+      if ('error' in outcome) return Response.json({ reason: outcome.error.code === -32001 ? 'timeout' : 'failed' })
+      return Response.json({ result: outcome.result })
+    }
+
     if (request.method === 'POST' && url.pathname === '/rpc') {
       const { downloadId, calls, timeoutMs } = (await request.json()) as {
         downloadId: string | null
@@ -283,6 +296,7 @@ export class DownloaderHub {
       attachment.agentVersion = parsed.agentVersion ?? attachment.agentVersion
       attachment.agentCommit = parsed.agentCommit ?? attachment.agentCommit
       attachment.protocolVersion = parsed.protocolVersion ?? null
+      attachment.uploadTest = parsed.capabilities?.includes('upload_test') ?? false
       ws.serializeAttachment(attachment)
       await this.recordPresence(attachment.downloaderId, {
         nodeId: attachment.nodeId,
@@ -436,27 +450,28 @@ export class DownloaderHub {
       return typeof version === 'number' && version >= RPC_PROTOCOL_VERSION
     })
     if (!ws) return { answered: false, reason: 'unsupported' }
-    const id = crypto.randomUUID()
-    const answer = this.calls.open(id, ws, timeoutMs)
-    const request: RpcRequest = {
-      jsonrpc: '2.0',
-      id,
-      method: 'system.multicall',
-      params: [calls.map(({ method, params }) => ({ methodName: method, params: params ?? [] }))],
-    }
-    try {
-      ws.send(JSON.stringify(request))
-    } catch {
-      this.calls.closed(ws)
-    }
-    const outcome = await answer
+    const params = [calls.map(({ method, params }) => ({ methodName: method, params: params ?? [] }))]
+    const outcome = await this.requestNode(ws, 'system.multicall', params, timeoutMs)
     if (typeof outcome === 'string') return { answered: false, reason: outcome }
     if ('error' in outcome || !Array.isArray(outcome.result)) return { answered: false, reason: 'unsupported' }
     return { answered: true, results: outcome.result }
   }
 
+  private requestNode(ws: WebSocket, method: string, params: unknown[], timeoutMs: number) {
+    const id = crypto.randomUUID()
+    const answer = this.calls.open(id, ws, timeoutMs)
+    const request: RpcRequest = { jsonrpc: '2.0', id, method, params }
+    try {
+      ws.send(JSON.stringify(request))
+    } catch {
+      this.calls.closed(ws)
+    }
+    return answer
+  }
+
   private readStatus(): DownloaderHubStatus {
     const sockets = this.ctx.getWebSockets(AGENT_TAG)
+    let supportsUploadTest = false
     let connectedAt: string | null = null
     let lastSeenAt: string | null = null
     let agentVersion: string | null = null
@@ -466,11 +481,13 @@ export class DownloaderHub {
       if (!attachment) continue
       if (!connectedAt || attachment.connectedAt > connectedAt) connectedAt = attachment.connectedAt
       if (!lastSeenAt || attachment.lastSeenAt > lastSeenAt) lastSeenAt = attachment.lastSeenAt
+      if (attachment.uploadTest && ws.readyState === WebSocket.OPEN) supportsUploadTest = true
       if (attachment.agentVersion) agentVersion = attachment.agentVersion
     }
 
     return {
       online: sockets.length > 0,
+      supportsUploadTest,
       connectionCount: sockets.length,
       connectedAt,
       lastSeenAt,

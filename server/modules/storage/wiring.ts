@@ -26,6 +26,7 @@ export function createStorage(
   return {
     storagesRepo: createStoragesRepo(db),
     storageGateways,
+    driveRelay: relayFrom(driveRelay),
     storedFileProxy: createStoredFileProxy(undefined, requestOverSocket, relayFrom(driveRelay)),
     storedFileAccessCache: createStoredFileAccessCache({
       cache: typeof caches === 'undefined' ? undefined : (caches as unknown as { default: Cache }).default,

@@ -47,7 +47,7 @@ export interface StorageActions {
   onScan: (item: StorageSummary, mode?: StorageScan['mode']) => void
   onShowScan: (item: StorageSummary) => void
   onCheck: (item: StorageSummary) => void
-  onChooseLine: (item: StorageSummary) => void
+  onChooseLine: (item: StorageSummary, upload?: boolean) => void
   onEdit: (item: StorageSummary) => void
 }
 
@@ -188,6 +188,11 @@ function StorageMenu({ row, scanning, actions }: { row: StorageRow; scanning: bo
           {item.playbackRoute ? (
             <DropdownMenuItem disabled={!item.isEnabled} onClick={() => actions.onChooseLine(item)}>
               {t('playbackLine')}
+            </DropdownMenuItem>
+          ) : null}
+          {item.uploadRoute ? (
+            <DropdownMenuItem disabled={!item.isEnabled} onClick={() => actions.onChooseLine(item, true)}>
+              {t('uploadLine')}
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem disabled={row.checking} onClick={() => actions.onCheck(item)}>
