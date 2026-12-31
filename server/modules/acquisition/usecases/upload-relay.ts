@@ -122,6 +122,18 @@ export function exactBody(body: ReadableStream<Uint8Array>, length: number) {
   return { stream, consumed: () => complete }
 }
 
+export function pipelineRegion(kind: StorageConfig['kind'], upload: DownloadUploadRecord) {
+  const route = upload.uploadRoute
+  return kind === 'aliyundrive' &&
+    route &&
+    route !== 'direct' &&
+    route !== 'airtrove' &&
+    upload.partCount > 1 &&
+    upload.partSizeBytes <= 8 * 1024 * 1024
+    ? route
+    : undefined
+}
+
 export async function relayUploadPart(
   deps: Deps,
   secret: string,
@@ -172,7 +184,18 @@ export async function relayUploadPart(
       throw new ResourceConflictError('This upload is closed.')
     if (grant.destination) {
       if (upload.uploadRoute !== grant.destination.route) throw new UploadTokenScopeMismatchError()
-      const response = await sendGrantedPart(deps, grant.destination.route, grant.destination, input.body, input.size)
+      const region = pipelineRegion(grant.kind, upload)
+      const send = region
+        ? deps.driveRelay?.(region, { session: grant.session, part: grant.partNumber, expiresAt: upload.expiresAt })
+        : undefined
+      const response = await sendGrantedPart(
+        deps,
+        grant.destination.route,
+        grant.destination,
+        input.body,
+        input.size,
+        send,
+      )
       await response.body?.cancel()
       if (!response.ok) return new Response(null, { status: response.status })
       const etag = response.headers.get('ETag')
@@ -246,8 +269,8 @@ export async function sendGrantedPart(
   grant: { url: string; headers?: Record<string, string> },
   body: ReadableStream<Uint8Array>,
   size: number,
+  send = route === 'airtrove' ? fetch : route === 'direct' ? undefined : deps.driveRelay?.(route),
 ): Promise<Response> {
-  const send = route === 'airtrove' ? fetch : route === 'direct' ? undefined : deps.driveRelay?.(route)
   if (!send) throw new ResourceUpstreamError('The upload line is not configured.')
   const { readable, writable } = new FixedLengthStream(size)
   const sent = body.pipeTo(writable)

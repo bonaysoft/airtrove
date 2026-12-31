@@ -38,7 +38,7 @@ import type { Deps } from './deps'
 import { type DownloadUploadTokenClaims, UploadTokenScopeMismatchError } from './download-upload-token'
 import { archiveSubject } from './kinds'
 import { failDownloadOnRefusal } from './refused-downloads'
-import { type GrantScope, relayGrants, routeGrants, verifyRelayedParts } from './upload-relay'
+import { type GrantScope, pipelineRegion, relayGrants, routeGrants, verifyRelayedParts } from './upload-relay'
 
 const DEFAULT_PART_SIZE_BYTES = 8 * 1024 * 1024
 const MAX_PART_SIZE_BYTES = 100 * 1024 * 1024
@@ -151,6 +151,24 @@ async function archiveManifest(
     )
   }
   const needsPartHashState = gateway.needsPartHashState?.(config) === true
+  // [spec: upload-lines/pipeline] [spec: upload-lines/fallback]
+  async function startWindow(record: DownloadUploadRecord, session: DownloadUploadSession) {
+    const region = pipelineRegion(config.kind, record)
+    if (!region || !deps.driveRelay || session.uploadMode !== 'sequential') return session
+    const held = new Set(session.uploadedParts?.map((part) => part.partNumber))
+    let part = 1
+    while (held.has(part)) part++
+    if (part > record.partCount || held.size !== part - 1) return session
+    const open = deps.driveRelay(region, {
+      session: await hashSecret(record.providerUploadId),
+      part,
+      expiresAt: record.expiresAt,
+    })
+    const response = await open('https://upload.internal/start', { method: 'POST' })
+    if (!response.ok) throw new ResourceUnavailableError('The upload line could not start.')
+    delete session.uploadMode
+    return session
+  }
   const sources = new Set(input.files.map((file) => normalizePath(file.path) ?? file.path))
   if (sources.size !== input.files.length) throw new ResourceConflictError('Duplicate file in upload manifest.')
   const directories = config.options.directories
@@ -217,7 +235,10 @@ async function archiveManifest(
         if (uploaded) {
           entries.push({
             sourcePath: placement.sourcePath,
-            upload: await resumeSession(gateway, config, existing, claims, uploaded, needsPartHashState),
+            upload: await startWindow(
+              existing,
+              await resumeSession(gateway, config, existing, claims, uploaded, needsPartHashState),
+            ),
           })
           continue
         }
@@ -318,7 +339,10 @@ async function archiveManifest(
         throw new IdempotencyConflictError()
       entries.push({
         sourcePath: placement.sourcePath,
-        upload: await resumeSession(gateway, config, raced, claims, undefined, needsPartHashState),
+        upload: await startWindow(
+          raced,
+          await resumeSession(gateway, config, raced, claims, undefined, needsPartHashState),
+        ),
       })
       continue
     }
@@ -335,7 +359,7 @@ async function archiveManifest(
           needsPartHashState,
         )
       : await resumeSession(gateway, config, record, claims, undefined, needsPartHashState)
-    entries.push({ sourcePath: placement.sourcePath, upload: session })
+    entries.push({ sourcePath: placement.sourcePath, upload: await startWindow(record, session) })
   }
 
   const current = await uploadingDownload(deps, claims, download.id)
