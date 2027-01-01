@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 export interface ZpanCreateObjectUploadInput {
   name: string
   size: number
@@ -11,6 +13,7 @@ export interface ZpanObjectEntry {
   name: string
   parent: string
   size: number
+  updatedAt?: string
   isFolder: boolean
 }
 
@@ -67,6 +70,30 @@ export interface ZpanAccessTokens {
   invalidate(): void
 }
 
+const token = z.string().regex(/\S/u)
+const changePage = z
+  .object({
+    items: z.array(
+      z.object({
+        id: token,
+        revision: token,
+        object: z
+          .object({
+            name: z
+              .string()
+              .min(1)
+              .regex(/^[^/]+$/u),
+            parent: z.string().regex(/^(?:[^/]+(?:\/[^/]+)*)?$/u),
+            kind: z.enum(['file', 'folder']),
+          })
+          .nullable(),
+      }),
+    ),
+    nextPageToken: token.nullable(),
+    nextCheckpoint: token.nullable(),
+  })
+  .refine((page) => (page.nextPageToken === null) !== (page.nextCheckpoint === null))
+
 export class ZpanClient {
   private readonly baseUrl: string
   private readonly tokens: ZpanAccessTokens
@@ -90,6 +117,15 @@ export class ZpanClient {
   async getMyQuota(): Promise<ZpanQuota> {
     const payload = await this.objectRequest('GET', '/api/quotas/me', undefined, 'ZPan quota failed')
     return expectQuota(payload)
+  }
+
+  async objectChanges(pageToken?: string) {
+    const params = new URLSearchParams({ pageSize: '100' })
+    if (pageToken) params.set('pageToken', pageToken)
+    const payload = await this.objectRequest('GET', `/api/object-changes?${params}`, undefined, 'ZPan changes failed', {
+      omitErrorBody: true,
+    })
+    return changePage.parse(payload)
   }
 
   async listObjects(input: { parent: string; name?: string; pageToken?: string | null }): Promise<ZpanObjectPage> {
@@ -267,6 +303,10 @@ function expectObjectPage(value: unknown, parent: string): ZpanObjectPage {
       name: item.name,
       parent,
       size: item.size ?? 0,
+      updatedAt:
+        typeof item.updatedAt === 'string' && Number.isFinite(Date.parse(item.updatedAt)) && item.size != null
+          ? item.updatedAt
+          : undefined,
       isFolder: item.dirtype !== 0,
     }
   })

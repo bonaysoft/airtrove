@@ -467,7 +467,15 @@ export interface StoredFile {
 
 export type StorageChange =
   | { id: string; removed: true }
-  | { id: string; removed: false; parentId: string; name: string; folder: boolean; file?: StoredFile }
+  | {
+      id: string
+      removed: false
+      parentId: string
+      inScope?: boolean
+      name: string
+      folder: boolean
+      file?: StoredFile
+    }
 
 export interface StorageChanges {
   checkpoint: string

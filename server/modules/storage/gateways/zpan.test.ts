@@ -340,3 +340,66 @@ describe('ZPan storage gateway', () => {
     await expect(gateway.listFolders?.(baseConfig, { parent: '' })).rejects.toThrow('ZPan list objects failed')
   })
 })
+
+describe('ZPan change history', () => {
+  const root = 'media'
+  const object = { parent: 'media/Movies', name: 'A.mkv', kind: 'file' }
+  const metadata = { ...object, id: 'a', dirtype: 0, size: 42, updatedAt: '2026-12-01T00:00:00Z' }
+  function page(value: unknown) {
+    return Response.json({
+      items: [{ id: 'a', revision: '1', object: value }],
+      nextPageToken: null,
+      nextCheckpoint: 'end',
+    })
+  }
+  it('looks up one changed file with the same version as a walk [spec: storages/zpan-incremental]', async () => {
+    const calls: URL[] = []
+    const gateway = createZpanStorageGateway(async (input) => {
+      const url = new URL(String(input))
+      calls.push(url)
+      if (url.pathname === '/api/object-changes') return page(object)
+      return Response.json({ items: [metadata] })
+    })
+    const { files, folders } = await gateway.listFiles(baseConfig, {
+      path: object.parent,
+      cursor: null,
+      checkpoint: 'start',
+    })
+    expect(files[0]).toMatchObject({ objectId: 'a', revision: JSON.stringify(['a', metadata.updatedAt, 42]) })
+    const changes = await gateway.readChanges!(baseConfig, root, 'start')
+    expect(changes).toMatchObject({
+      checkpoint: 'end',
+      changes: [{ id: 'a', parentId: folders![0]!.id, file: files[0] }],
+    })
+    expect(calls).toHaveLength(3)
+    expect(calls[1]!.searchParams.get('pageToken')).toBe('start')
+    expect(calls[2]!.searchParams.get('parent')).toBe(object.parent)
+    expect(calls[2]!.searchParams.get('name')).toBe(object.name)
+  })
+  it('treats a move beyond the prefix as a possible removal without reading the destination', async () => {
+    const request = vi.fn(async () => page({ ...object, parent: 'media-other' }))
+    const gateway = createZpanStorageGateway(request)
+    expect(await gateway.readChanges!(baseConfig, root, 'start')).toEqual({
+      changes: [{ id: 'a', removed: true }],
+      checkpoint: 'end',
+    })
+    expect(request).toHaveBeenCalledOnce()
+  })
+  it.each([404, 403, 410, 501])('requests a walk on HTTP %i [spec: storages/zpan-rescan]', async (status) => {
+    const gateway = createZpanStorageGateway(async () => new Response(null, { status }))
+    expect(await gateway.readChanges!(baseConfig, root, 'start')).toBeNull()
+    expect(await gateway.startChanges!(baseConfig, root)).toBe('')
+  })
+  it.each([
+    null,
+    { ...object, kind: 'folder' },
+    object,
+  ])('reconciles tombstones, folder changes and replaced files %#', async (value) => {
+    const gateway = createZpanStorageGateway(async (input) =>
+      String(input).includes('/api/object-changes')
+        ? page(value)
+        : Response.json({ items: [{ ...metadata, id: 'replacement' }] }),
+    )
+    expect(await gateway.readChanges!(baseConfig, root, 'start')).toBeNull()
+  })
+})

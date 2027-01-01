@@ -1,7 +1,7 @@
 import type { DownloadUploadPartGrant } from '@shared/types/storage'
-import type { StorageConfig, StorageFolder, StorageGateway } from '../ports'
+import type { StorageChange, StorageConfig, StorageFolder, StorageGateway, StoredFile } from '../ports'
 import { baseName, joinPath, listingFetch, trimPath, walkFolders } from './folder-walk'
-import { ZpanClient, type ZpanUploadPartGrant } from './zpan-client'
+import { ZpanClient, type ZpanObjectEntry, type ZpanUploadPartGrant } from './zpan-client'
 
 const DEFAULT_GRANT_TTL_MS = 15 * 60 * 1000
 
@@ -114,23 +114,41 @@ export function createZpanStorageGateway(
       return client.getObjectDownloadUrl(id)
     },
 
+    async startChanges(config) {
+      try {
+        const page = await clientFor(config, listingFetch(fetchImpl)).objectChanges()
+        return page.items.length === 0 && page.nextCheckpoint ? page.nextCheckpoint : ''
+      } catch {
+        return ''
+      }
+    },
+
+    async readChanges(config, root, checkpoint) {
+      try {
+        return await readChanges(clientFor(config, listingFetch(fetchImpl)), trimPath(root), checkpoint)
+      } catch {
+        return null
+      }
+    },
+
     async listFiles(config, input) {
       const client = clientFor(config, listingFetch(fetchImpl))
-      return walkFolders(
+      const folders: { id: string; path: string }[] = []
+      const batch = await walkFolders(
         trimPath(input.path),
         input.cursor,
         async (parent, page) => {
+          if (input.checkpoint && !page) folders.push({ id: folderId(parent), path: parent })
           const result = await client.listObjects({ parent, pageToken: page })
           return {
-            files: result.items
-              .filter((item) => !item.isFolder)
-              .map((item) => ({ key: joinPath(parent, item.name), name: item.name, sizeBytes: item.size })),
+            files: result.items.filter((item) => !item.isFolder).map((item) => storedFile(item, !!input.checkpoint)),
             folders: result.items.filter((item) => item.isFolder).map((item) => joinPath(parent, item.name)),
             next: result.nextPageToken,
           }
         },
         now,
       )
+      return input.checkpoint ? { ...batch, folders } : batch
     },
 
     async locateUpload(config, objectKey) {
@@ -156,6 +174,62 @@ export function createZpanStorageGateway(
 }
 
 export const zpanStorageGateway: StorageGateway = createZpanStorageGateway()
+
+function folderId(path: string) {
+  return `folder:${path}`
+}
+
+function storedFile(item: ZpanObjectEntry, indexed: boolean): StoredFile {
+  return {
+    key: joinPath(item.parent, item.name),
+    name: item.name,
+    sizeBytes: item.size,
+    ...(indexed && { objectId: item.id }),
+    ...(item.updatedAt && { revision: JSON.stringify([item.id, item.updatedAt, item.size]) }),
+  }
+}
+
+async function readChanges(client: ZpanClient, root: string, checkpoint: string) {
+  const seen = new Set<string>()
+  const latest = new Map<string, Awaited<ReturnType<ZpanClient['objectChanges']>>['items'][number]['object']>()
+  let token = checkpoint
+  while (true) {
+    if (seen.has(token) || seen.size >= 10) return null
+    seen.add(token)
+    const page = await client.objectChanges(token)
+    for (const { id, object } of page.items) latest.set(id, object)
+    if (page.nextCheckpoint) {
+      checkpoint = page.nextCheckpoint
+      break
+    }
+    token = page.nextPageToken!
+  }
+  const changes: StorageChange[] = []
+  let lookups = 0
+  for (const [id, object] of latest) {
+    if (!object || object.kind === 'folder') return null
+    const { parent, name } = object
+    if (root && parent !== root && !parent.startsWith(`${root}/`)) {
+      changes.push({ id, removed: true })
+      continue
+    }
+    if (++lookups > 30) return null
+    const { items, nextPageToken } = await client.listObjects({ parent, name })
+    const item = items[0]
+    if (nextPageToken || items.length !== 1 || !item || item.id !== id || item.name !== name || item.isFolder)
+      return null
+    changes.push({
+      id,
+      removed: false,
+      parentId: folderId(parent),
+      inScope: true,
+      name,
+      folder: false,
+      file: storedFile(item, true),
+    })
+  }
+  return { checkpoint, changes }
+}
 
 async function findFileId(client: ZpanClient, key: string): Promise<string | null> {
   const path = trimPath(key)

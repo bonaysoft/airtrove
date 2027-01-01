@@ -349,7 +349,7 @@ describe('ZPan listing and links', () => {
     ])
   })
 
-  it('shares one ZPan refresh across concurrent 401s and omits unverifiable object versions', async () => {
+  it('shares one ZPan refresh across concurrent 401s and versions files by identity, timestamp and size', async () => {
     const session = {
       accessToken: vi.fn().mockResolvedValueOnce('stale').mockResolvedValue('fresh'),
       invalidate: vi.fn(),
@@ -367,7 +367,9 @@ describe('ZPan listing and links', () => {
     const page = await createZpanStorageGateway(fetchMock).listFiles({ ...config, session }, { path: '', cursor: null })
     expect(page).toMatchObject({ cursor: null, pendingFolders: 0, foldersVisited: 3, currentFolder: 'b' })
     expect(page.files.map((file) => file.key)).toEqual(['a/movie', 'b/movie'])
-    for (const file of page.files) expect(file).not.toHaveProperty('revision')
+    expect(page.files.map((file) => file.revision)).toEqual(
+      ['id-a', 'id-b'].map((id) => JSON.stringify([id, '2026-01-01T00:00:00Z', 1])),
+    )
     expect(session.accessToken).toHaveBeenCalledTimes(2)
     expect(session.invalidate).toHaveBeenCalledOnce()
     expect(calls).toHaveLength(5)
