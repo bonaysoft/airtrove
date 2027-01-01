@@ -51,3 +51,5 @@ export function createLibrary(
 }
 export { openAiCompatibleTranslator } from './gateways/subtitle-translator'
 export { createSubtitleProviders } from './providers/subtitle-sources'
+
+export { dueSubtitleSearches, unlinkedSubtitles } from './repos/fetched-subtitles'

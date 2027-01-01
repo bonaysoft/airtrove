@@ -48,3 +48,5 @@ export function createAcquisition(
 }
 export { downloadSourceContentGateway } from './gateways/download-source-content'
 export { createStreamBuffer } from './gateways/stream-buffer'
+
+export { expiredPauses, queuedHostedDownloads } from './repos/downloads'

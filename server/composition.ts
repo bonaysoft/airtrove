@@ -21,7 +21,13 @@ import {
   savedFileRejected,
   type TitleCardRead,
 } from './modules/acquisition'
-import { createAcquisition, createStreamBuffer, downloadSourceContentGateway } from './modules/acquisition/wiring'
+import {
+  createAcquisition,
+  createStreamBuffer,
+  downloadSourceContentGateway,
+  expiredPauses,
+  queuedHostedDownloads,
+} from './modules/acquisition/wiring'
 import { memberPurged, memberRemoved } from './modules/identity'
 import { createCloudflareMailer, createIdentity } from './modules/identity/wiring'
 import {
@@ -44,7 +50,9 @@ import {
   createJellyfinStorageRegistry,
   createLibrary,
   createSubtitleProviders,
+  dueSubtitleSearches,
   openAiCompatibleTranslator,
+  unlinkedSubtitles,
 } from './modules/library/wiring'
 import {
   artworkAtSize,
@@ -55,9 +63,10 @@ import {
   readMusicRecording,
   resolveSourceTarget,
 } from './modules/metadata'
-import { createMetadata, createMetadataTransport } from './modules/metadata/wiring'
+import { availableSubtitleSources, createMetadata, createMetadataTransport } from './modules/metadata/wiring'
 import { type NotificationDeliveryMessage, notify } from './modules/notifications'
-import { createNotifications } from './modules/notifications/wiring'
+import { createNotifications, dueNotifications } from './modules/notifications/wiring'
+import type { BackgroundTaskStep } from './modules/platform'
 import {
   backgroundTaskFailed,
   createEvents,
@@ -80,6 +89,7 @@ import {
   createPlatform,
   createSiteSettingsRepo,
   signInstanceProof,
+  stalledEvents,
 } from './modules/platform/wiring'
 import {
   announceRequestChanged,
@@ -100,9 +110,9 @@ import {
   settleRequestForDownload,
   withdrawRequestsOfMember,
 } from './modules/requests'
-import { createRequests } from './modules/requests/wiring'
+import { createRequests, dueRequests, withdrawnStillFetched } from './modules/requests/wiring'
 import { forgetMember, moveSongRows, playlistRemoved } from './modules/shelf'
-import { createShelf } from './modules/shelf/wiring'
+import { changedCatalog, createShelf, pendingArtwork } from './modules/shelf/wiring'
 import { removeSavedFile } from './modules/storage'
 import {
   createAliyunDriveOAuth,
@@ -118,6 +128,7 @@ import {
   createSubscriptions,
   createTraktGateway,
   doubanLibraryImporter,
+  dueSubscriptions,
   neteaseProfiles,
 } from './modules/subscriptions/wiring'
 import type { ViewsDeps } from './modules/views'
@@ -397,4 +408,46 @@ async function jellyfinServerId(env: Env): Promise<string> {
   const { appOrigin } = readResourceConfig(env)
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(appOrigin)))
   return [...digest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export function frequentIdleSteps(env: Pick<RawEnv, 'DB'>, pauseLimitMinutes: number) {
+  return async (now: number) => {
+    const db = createDb(env)
+    const [
+      requests,
+      withdrawn,
+      unlinked,
+      videos,
+      subscriptions,
+      notifications,
+      events,
+      paused,
+      queued,
+      artwork,
+      catalog,
+    ] = await db.batch([
+      dueRequests(db, now),
+      withdrawnStillFetched(db).limit(1),
+      unlinkedSubtitles(db).limit(1),
+      dueSubtitleSearches(db, now, availableSubtitleSources(db, now)),
+      dueSubscriptions(db, now),
+      dueNotifications(db, now),
+      stalledEvents(db, now),
+      expiredPauses(db, now, pauseLimitMinutes),
+      queuedHostedDownloads(db),
+      pendingArtwork(db, now),
+      changedCatalog(db),
+    ])
+    const idle = new Set<BackgroundTaskStep>()
+    if (!requests.length && !withdrawn.length) idle.add('fulfil-requests')
+    if (!unlinked.length && !videos.length) idle.add('search-subtitles')
+    if (!subscriptions.length) idle.add('check-subscriptions')
+    if (!notifications.length) idle.add('deliver-notifications')
+    if (!events.length) idle.add('recover-event-deliveries')
+    if (!paused.length) idle.add('cancel-paused-downloads')
+    if (!queued.length) idle.add('reroute-downloads')
+    if (!artwork.length) idle.add('backfill-music-artwork')
+    if (!catalog.length) idle.add('rebuild-collections')
+    return idle
+  }
 }

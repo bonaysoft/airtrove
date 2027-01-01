@@ -7,7 +7,7 @@ const HEARTBEAT_MS = 60_000
 export const JOB_MAX_ATTEMPTS = 4
 const RETRY_DELAY_MS = 60_000
 const CLOUDFLARE_QUEUES_MAX_DELAY_SECONDS = 43_200
-const STALLED_AFTER_MS = 10 * 60_000
+export const STALLED_AFTER_MS = 10 * 60_000
 const RECOVERY_LIMIT = 100
 
 type JobsDeps = { jobsRepo: JobsRepo; jobQueue: JobQueue }

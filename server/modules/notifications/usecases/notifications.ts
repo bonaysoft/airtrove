@@ -56,7 +56,7 @@ export interface NotificationDeliveryMessage {
 
 const MAX_ATTEMPTS = 3
 const RETRY_DELAY_MS = 5 * 60 * 1000
-const STRANDED_AFTER_MS = 10 * 60 * 1000
+export const STRANDED_AFTER_MS = 10 * 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1000
 
 function requireRepo(deps: NotificationDeps): NotificationsRepo {

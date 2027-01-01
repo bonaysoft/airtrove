@@ -5,6 +5,7 @@ import { continueTrace } from '@server/observability/trace'
 import { describe, expect, it, vi } from 'vitest'
 import { createMemoryJobQueue, createMemoryJobsRepo, createMemorySiteSettings } from '../testing'
 import {
+  type BackgroundTaskStep,
   backgroundTaskHandler,
   getBackgroundTaskRun,
   listBackgroundTasks,
@@ -410,4 +411,41 @@ describe('storage scans whose worker stopped', () => {
     expect(execute).not.toHaveBeenCalledWith('recover-storage-scans', expect.anything(), expect.anything())
     expect(deps.jobQueue.sent.some((message) => message.jobId === scan.id)).toBe(false)
   })
+})
+
+it('skips idle frequent runs but keeps both health checks [spec: background-tasks/skip-idle]', async () => {
+  const { deps, handlers, steps, task } = fixture()
+  const idleSteps = async () =>
+    new Set<BackgroundTaskStep>([
+      'fulfil-requests',
+      'search-subtitles',
+      'check-subscriptions',
+      'deliver-notifications',
+      'recover-event-deliveries',
+      'cancel-paused-downloads',
+      'reroute-downloads',
+      'backfill-music-artwork',
+      'rebuild-collections',
+    ])
+  await runCronTasks({ ...deps, idleSteps }, handlers, 'frequent')
+  expect(steps()).toEqual(['probe-indexers', 'check-instance-health'])
+  expect((await task('search-subtitles'))?.runs).toEqual([])
+})
+
+it('runs a due sibling and recovers a manual run even when its step is idle [spec: background-tasks/due-work]', async () => {
+  const { deps, handlers, steps, task } = fixture()
+  const idleSteps = async () => new Set<BackgroundTaskStep>(['search-subtitles', 'deliver-notifications'])
+  expect((await queueBackgroundTask(deps, 'search-subtitles')).kind).toBe('accepted')
+  await runCronTasks({ ...deps, idleSteps }, handlers, 'frequent')
+  expect(steps()).toContain('recover-event-deliveries')
+  expect(steps()).toContain('deliver-notifications')
+  expect((await task('search-subtitles'))?.runs).toEqual([
+    expect.objectContaining({ trigger: 'manual', status: 'succeeded' }),
+  ])
+})
+
+it('runs the complete frequent pass when due checks fail', async () => {
+  const { deps, handlers, steps } = fixture()
+  await runCronTasks({ ...deps, idleSteps: vi.fn().mockRejectedValue(new Error('unavailable')) }, handlers, 'frequent')
+  expect(steps()).toHaveLength(11)
 })

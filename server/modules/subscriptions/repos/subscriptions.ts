@@ -404,3 +404,17 @@ function toRecord({ deletedAt: _deletedAt, ...row }: SubscriptionRow): Subscript
 function toCorrection({ deletedAt: _deletedAt, ...row }: FilmMatchCorrectionRow): FilmMatchCorrectionRecord {
   return row
 }
+
+export function dueSubscriptions(db: Db, now: number) {
+  return db
+    .select({ id: subscriptions.id })
+    .from(subscriptions)
+    .where(
+      and(
+        live,
+        inArray(subscriptions.source, ['artist', 'author', 'series', 'list', 'account']),
+        lte(subscriptions.nextCheckAt, now),
+      ),
+    )
+    .limit(1)
+}

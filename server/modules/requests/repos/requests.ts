@@ -57,6 +57,8 @@ const hasKeyedItem = sql`exists (
   )
 )`
 
+const open = inArray(requests.status, ['pending', 'approved'])
+
 export function createRequestRows(db: Db): RequestRows {
   const select = () =>
     db
@@ -99,8 +101,6 @@ export function createRequestRows(db: Db): RequestRows {
     }
     return found
   }
-
-  const open = inArray(requests.status, ['pending', 'approved'])
 
   function whereFor(input: {
     requestedByUserId?: string
@@ -391,20 +391,7 @@ export function createRequestRows(db: Db): RequestRows {
     },
 
     async listDue(now, limit) {
-      const rows = await select()
-        .where(
-          and(
-            isNull(requests.deletedAt),
-            or(
-              and(hasKeyedItem, inArray(requests.status, ['approved', 'completed'])),
-              and(isNull(requests.itemId), open),
-            ),
-            isNotNull(requests.nextSearchAt),
-            lte(requests.nextSearchAt, now),
-          ),
-        )
-        .orderBy(asc(requests.nextSearchAt))
-        .limit(limit)
+      const rows = await select().where(dueRequest(now)).orderBy(asc(requests.nextSearchAt)).limit(limit)
       return rows.map(toRow)
     },
 
@@ -449,12 +436,7 @@ export function createRequestRows(db: Db): RequestRows {
     },
 
     async listWithdrawnStillFetched(limit) {
-      const rows = await db
-        .selectDistinct({ id: requests.id })
-        .from(requests)
-        .innerJoin(downloads, eq(downloads.requestId, requests.id))
-        .where(and(isNotNull(requests.deletedAt), isNotNull(downloads.forUserId)))
-        .limit(limit)
+      const rows = await withdrawnStillFetched(db).limit(limit)
       return rows.map((row) => row.id)
     },
 
@@ -617,4 +599,25 @@ function readJson<T>(json: string | null, fallback: T): T {
   } catch (error) {
     throw new Error('A stored request holds JSON that cannot be read.', { cause: error })
   }
+}
+
+function dueRequest(now: number) {
+  return and(
+    isNull(requests.deletedAt),
+    or(and(hasKeyedItem, inArray(requests.status, ['approved', 'completed'])), and(isNull(requests.itemId), open)),
+    isNotNull(requests.nextSearchAt),
+    lte(requests.nextSearchAt, now),
+  )
+}
+
+export function dueRequests(db: Db, now: number) {
+  return db.select({ id: requests.id }).from(requests).where(dueRequest(now)).limit(1)
+}
+
+export function withdrawnStillFetched(db: Db) {
+  return db
+    .selectDistinct({ id: requests.id })
+    .from(requests)
+    .innerJoin(downloads, eq(downloads.requestId, requests.id))
+    .where(and(isNotNull(requests.deletedAt), isNotNull(downloads.forUserId)))
 }

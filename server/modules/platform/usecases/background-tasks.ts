@@ -239,7 +239,7 @@ export async function queueBackgroundTask(deps: JobsDeps, taskId: string, now = 
 }
 
 export async function runCronTasks(
-  deps: JobsDeps,
+  deps: JobsDeps & { idleSteps?: (now: number) => Promise<ReadonlySet<BackgroundTaskStep>> },
   handlers: JobHandlers,
   cadence: Cadence,
   now: () => number = Date.now,
@@ -256,6 +256,19 @@ export async function runCronTasks(
       )
     }
   }
+  let idle: ReadonlySet<BackgroundTaskStep> | undefined
+  if (cadence === 'frequent') {
+    try {
+      idle = await deps.idleSteps?.(now())
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          event: 'background_task.due_check_failed',
+          errorClass: error instanceof Error ? error.name : 'UnknownError',
+        }),
+      )
+    }
+  }
   const startable = (job: Pick<Job, 'status' | 'runAfter'>) => job.status === 'running' || job.runAfter <= now()
   const unfinished = new Map(
     (await deps.jobsRepo.listUnfinished('background_task', 100))
@@ -264,7 +277,7 @@ export async function runCronTasks(
   )
   for (const [taskId, task] of definitions) {
     const jobIds = new Set<string>()
-    if (task[cadence]) {
+    if (task[cadence]?.some((step) => !idle?.has(step))) {
       const { job } = await enqueueJob<BackgroundTaskPayload>(
         deps,
         { kind: 'background_task', dedupeKey: runKey(taskId, task, cadence), payload: { taskId, mode: cadence } },

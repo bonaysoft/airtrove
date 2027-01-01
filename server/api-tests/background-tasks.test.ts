@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test'
 import { app } from '@server/app'
+import { frequentIdleSteps } from '@server/composition'
 import { createDb } from '@server/db/client'
 import type { JobHandlers, JobMessage } from '@server/modules/platform'
 import { createMemoryJobQueue } from '@server/modules/platform/testing'
@@ -13,6 +14,7 @@ import { createJobsRepo } from '@server/modules/platform/wiring'
 import worker from '@server/worker'
 import { backgroundTaskCollectionSchema, backgroundTaskRunSchema } from '@shared/background-tasks'
 import { expect, it, vi } from 'vitest'
+import { fileVideo } from './library-fixtures'
 import { sessionCookie, sessionInsert } from './sessions'
 
 async function signIn(role: 'admin' | 'user') {
@@ -198,4 +200,108 @@ it('checks every due follow and list when an administrator runs the subscription
     .first<{ status: string }>()
   expect(listCheck).not.toBeNull()
   vi.restoreAllMocks()
+})
+
+it('records only health on idle D1 and picks up a due list and a stranded event on the next tick', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const testEnv = { ...env, JOBS: { ...env.JOBS, send } }
+  const jobsRepo = createJobsRepo(createDb(env))
+  async function tick() {
+    const waits: Promise<unknown>[] = []
+    await worker.scheduled({ cron: '*/30 * * * *' } as ScheduledController, testEnv, {
+      waitUntil: (promise: Promise<unknown>) => waits.push(promise),
+    } as unknown as ExecutionContext)
+    await Promise.all(waits)
+    return (await listBackgroundTasks({ jobsRepo })).filter((task) => task.run).map((task) => task.id)
+  }
+  const now = Date.now()
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO users (id,name,role,disabled,created_at,updated_at) VALUES ('owner','owner','admin',0,?,?)",
+    ).bind(now, now),
+    env.DB.prepare(`INSERT INTO subscriptions (id,user_id,source,source_key,action,title,frequency,next_check_at,created_at,updated_at)
+       VALUES ('list','owner','list','douban:doulist:1','mark','Films','daily',?,?,?)`).bind(now + 3600000, now, now),
+    env.DB.prepare(`INSERT INTO jobs (id,kind,payload,status,run_after,created_at,updated_at)
+      VALUES ('event','event_delivery','{}','queued',?,?,?)`).bind(now, now, now),
+  ])
+  expect(await tick()).toEqual(['check-service-health'])
+  await env.DB.batch([
+    env.DB.prepare('UPDATE subscriptions SET next_check_at = ?').bind(now),
+    env.DB.prepare("UPDATE jobs SET run_after = ? WHERE id = 'event'").bind(now - 600000),
+  ])
+  expect(await tick()).toEqual(['check-service-health', 'check-subscriptions', 'deliver-notifications'])
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ jobId: 'event' }), undefined)
+  expect(await jobsRepo.listUnfinished('subscription_check', 1)).toHaveLength(1)
+})
+
+it('detects withdrawal cleanup, paused and auto-routed downloads, and stranded notification deliveries on D1', async () => {
+  const idle = frequentIdleSteps(env, 30)
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO users (id,name,role,disabled,created_at,updated_at) VALUES ('member','member','user',0,1,1)",
+    ),
+    env.DB.prepare(
+      "INSERT INTO requests (id,requested_by_user_id,work_key,media_key,status,next_search_at,created_at,updated_at) VALUES ('request','member','Movie:tmdb:1','tmdb:movie:1','approved',2,1,1)",
+    ),
+    env.DB.prepare(
+      "INSERT INTO downloaders (id,kind,endpoint,credentials_encrypted,created_at,updated_at) VALUES ('host','hosted','','sealed',1,1)",
+    ),
+    env.DB.prepare(`INSERT INTO downloads (id,user_id,idempotency_key,request_hash,resource_ref,resource_key,downloader_id,spec_json,status,request_id,for_user_id,is_auto_routed,created_at,updated_at)
+ VALUES ('download','member','key','hash','ref','tmdb:movie:1','host','{}','queued','request','member',1,1,1)`),
+    env.DB.prepare(
+      "INSERT INTO notification_channels (id,kind,label,config,secret_hints,language,created_at,updated_at) VALUES ('channel','email','mail','{}','{}','en',1,1)",
+    ),
+    env.DB.prepare(
+      "INSERT INTO notification_channel_deliveries (id,channel_id,event,payload,status,deliver_after,created_at,updated_at) VALUES ('delivery','channel','request-approved','{}','pending',1,1,1)",
+    ),
+  ])
+  const first = await idle(2)
+  expect(first.has('fulfil-requests')).toBe(false)
+  expect(first.has('reroute-downloads')).toBe(false)
+  expect(first.has('deliver-notifications')).toBe(true)
+  await env.DB.batch([
+    env.DB.prepare('UPDATE requests SET deleted_at=3,next_search_at=NULL'),
+    env.DB.prepare("UPDATE downloads SET status='paused',suspension_created_at=3"),
+  ])
+  const later = await idle(1800004)
+  expect(later.has('fulfil-requests')).toBe(false)
+  expect(later.has('cancel-paused-downloads')).toBe(false)
+  expect(later.has('reroute-downloads')).toBe(true)
+  expect(later.has('deliver-notifications')).toBe(false)
+})
+
+it('detects unlinked subtitles without a provider and artwork for a held album on D1', async () => {
+  const idle = frequentIdleSteps(env, 30)
+  const file = await fileVideo({ storageId: 'storage', tmdbId: 1, mediaType: 'movie', fileName: 'film.mkv' })
+  expect((await idle(Date.now())).has('search-subtitles')).toBe(true)
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO fetched_subtitles (id,file_id,language,origin,format,content,created_at,updated_at) VALUES ('subtitle',?,'en','machine','srt','text',1,1)",
+    ).bind(file.id),
+    env.DB.prepare(
+      "INSERT INTO jf_media_items (id,type,title,sort_title,details,added_at,created_at,updated_at) VALUES ('album','MusicAlbum','Album','album','{}',1,1,1)",
+    ),
+    env.DB.prepare(
+      "INSERT INTO jf_media_item_external_ids (id,item_id,provider,external_id,created_at,updated_at) VALUES ('id','album','airmeta-album','00000000-0000-7000-8000-000000000001',1,1)",
+    ),
+  ])
+  const result = await idle(Date.now())
+  expect(result.has('search-subtitles')).toBe(false)
+  expect(result.has('backfill-music-artwork')).toBe(false)
+  expect(result.has('rebuild-collections')).toBe(false)
+})
+
+it('only schedules a video search with a usable subtitle provider on D1', async () => {
+  const idle = frequentIdleSteps(env, 30)
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO storages (id,name,kind,endpoint,bucket,credentials_encrypted,created_at,updated_at) VALUES ('drive','Drive','s3','https://s3.test','media','encrypted',1,1)",
+    ),
+    env.DB.prepare(
+      "INSERT INTO metadata_sources (id,provider,role,credentials_encrypted,options,is_enabled,health_status,health_retry_at,created_at,updated_at) VALUES ('provider','assrt','subtitles','sealed','{}',1,'quota',100,1,1)",
+    ),
+  ])
+  await fileVideo({ storageId: 'drive', tmdbId: 1, mediaType: 'movie', fileName: 'film.mkv' })
+  expect((await idle(99)).has('search-subtitles')).toBe(true)
+  expect((await idle(100)).has('search-subtitles')).toBe(false)
 })

@@ -14,3 +14,5 @@ export function createRequests(
 ): Requests {
   return { requestsRepo: withLiveRequests(createRequestsRepo(createRequestRows(db), items), live) }
 }
+
+export { dueRequests, withdrawnStillFetched } from './repos/requests'

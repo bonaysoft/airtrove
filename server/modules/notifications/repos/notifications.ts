@@ -3,6 +3,7 @@ import { notificationChannelDeliveries, notificationChannels } from '@server/db/
 import { and, asc, count, eq, gte, isNull, lte } from 'drizzle-orm'
 import type { NotificationPayload } from '../domain/notifications'
 import type { NotificationChannelRecord, NotificationDeliveryRecord, NotificationsRepo } from '../ports'
+import { STRANDED_AFTER_MS } from '../usecases/notifications'
 
 type Db = ReturnType<typeof createDb>
 
@@ -192,16 +193,26 @@ export function createNotificationsRepo(db: Db): NotificationsRepo {
       const rows = await db
         .select()
         .from(notificationChannelDeliveries)
-        .where(
-          and(
-            eq(notificationChannelDeliveries.status, 'pending'),
-            lte(notificationChannelDeliveries.deliverAfter, before),
-            liveDelivery,
-          ),
-        )
+        .where(dueDelivery(before))
         .orderBy(asc(notificationChannelDeliveries.deliverAfter))
         .limit(limit)
       return rows.map(toDelivery)
     },
   }
+}
+
+function dueDelivery(before: number) {
+  return and(
+    eq(notificationChannelDeliveries.status, 'pending'),
+    lte(notificationChannelDeliveries.deliverAfter, before),
+    liveDelivery,
+  )
+}
+
+export function dueNotifications(db: Db, now: number) {
+  return db
+    .select({ id: notificationChannelDeliveries.id })
+    .from(notificationChannelDeliveries)
+    .where(dueDelivery(now - STRANDED_AFTER_MS))
+    .limit(1)
 }

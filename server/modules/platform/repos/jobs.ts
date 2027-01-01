@@ -2,6 +2,7 @@ import type { createDb } from '@server/db/client'
 import { jobs } from '@server/db/schema'
 import { and, asc, count, desc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
 import type { Job, JobsRepo } from '../ports'
+import { STALLED_AFTER_MS } from '../usecases/jobs'
 
 type Db = ReturnType<typeof createDb>
 
@@ -197,4 +198,21 @@ function toRow(job: Job): typeof jobs.$inferInsert {
 
 function toJob({ deletedAt: _deletedAt, ...row }: typeof jobs.$inferSelect): Job {
   return { ...row, payload: JSON.parse(row.payload), progress: fromJson(row.progress), result: fromJson(row.result) }
+}
+
+export function stalledEvents(db: Db, now: number) {
+  return db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(
+      and(
+        live,
+        eq(jobs.kind, 'event_delivery'),
+        or(
+          and(eq(jobs.status, 'queued'), lte(jobs.runAfter, now - STALLED_AFTER_MS)),
+          and(eq(jobs.status, 'running'), or(isNull(jobs.leaseExpiresAt), lt(jobs.leaseExpiresAt, now))),
+        ),
+      ),
+    )
+    .limit(1)
 }

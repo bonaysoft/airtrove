@@ -33,3 +33,6 @@ export function createShelf(
     coverCollage: createCoverCollage(collage),
   }
 }
+
+export { pendingArtwork } from './repos/album-covers'
+export { changedCatalog } from './repos/collections-rebuild'

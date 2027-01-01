@@ -15,3 +15,5 @@ export { doubanLibraryImporter } from './providers/douban'
 export { createImportListFetcher } from './providers/import-lists'
 export { neteaseProfiles } from './providers/netease'
 export { createTraktGateway } from './providers/trakt'
+
+export { dueSubscriptions } from './repos/subscriptions'

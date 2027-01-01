@@ -19,3 +19,5 @@ export function createNotifications(
     notificationQueue,
   }
 }
+
+export { dueNotifications } from './repos/notifications'

@@ -24,6 +24,7 @@ import {
   not,
   or,
   type SQL,
+  type SQLWrapper,
   sql,
 } from 'drizzle-orm'
 import { CHINESE_SUBTITLE_LANGUAGES, FETCHED_SUBTITLE_STORAGE_ID } from '../domain/subtitle-search'
@@ -94,20 +95,6 @@ function videoFilesWithSearch(db: Db, where: SQL | undefined) {
 }
 
 export function createFetchedSubtitlesRepo(db: Db): FetchedSubtitlesRepo {
-  const withoutContent = {
-    id: fetchedSubtitles.id,
-    mediaFileId: fetchedSubtitles.fileId,
-    language: fetchedSubtitles.language,
-    bilingual: fetchedSubtitles.isBilingual,
-    origin: fetchedSubtitles.origin,
-    sourceRef: fetchedSubtitles.sourceRef,
-    releaseName: fetchedSubtitles.releaseName,
-    format: fetchedSubtitles.format,
-    syncScale: fetchedSubtitles.syncScale,
-    syncOffsetMs: fetchedSubtitles.syncOffsetMs,
-    createdAt: fetchedSubtitles.createdAt,
-  }
-
   return {
     async listForFile(mediaFileId) {
       return db
@@ -164,25 +151,7 @@ export function createFetchedSubtitlesRepo(db: Db): FetchedSubtitlesRepo {
     },
 
     async linkToCatalogue(label, limit) {
-      const rows = await db
-        .select({
-          subtitle: withoutContent,
-          itemId: jfMediaFiles.itemId,
-          remotePath: jfMediaFiles.remotePath,
-          fileName: jfMediaFiles.fileName,
-        })
-        .from(fetchedSubtitles)
-        .innerJoin(jfMediaFiles, and(eq(jfMediaFiles.id, fetchedSubtitles.fileId), isNull(jfMediaFiles.deletedAt)))
-        .leftJoin(
-          jfMediaSubtitles,
-          and(
-            eq(jfMediaSubtitles.storageId, FETCHED_SUBTITLE_STORAGE_ID),
-            eq(jfMediaSubtitles.remoteId, fetchedSubtitles.id),
-            isNull(jfMediaSubtitles.deletedAt),
-          ),
-        )
-        .where(and(liveSubtitle, isNull(jfMediaSubtitles.id)))
-        .limit(limit)
+      const rows = await unlinkedSubtitles(db).limit(limit)
       if (rows.length === 0) return 0
       const now = Date.now()
       const [first, ...rest] = rows.map((row) => {
@@ -217,10 +186,7 @@ export function createFetchedSubtitlesRepo(db: Db): FetchedSubtitlesRepo {
     },
 
     async listDue(now, limit) {
-      const rows = await videoFilesWithSearch(
-        db,
-        or(isNull(subtitleSearches.id), lte(subtitleSearches.nextSearchAt, now)),
-      )
+      const rows = await dueVideos(db, now)
         .orderBy(
           desc(sql`${subtitleSearches.id} IS NULL`),
           desc(jfMediaFiles.createdAt),
@@ -372,4 +338,47 @@ function toState(row: typeof subtitleSearches.$inferSelect): SubtitleSearchState
     lastSearchedAt: row.lastSearchedAt,
     nextSearchAt: row.nextSearchAt,
   }
+}
+
+const withoutContent = {
+  id: fetchedSubtitles.id,
+  mediaFileId: fetchedSubtitles.fileId,
+  language: fetchedSubtitles.language,
+  bilingual: fetchedSubtitles.isBilingual,
+  origin: fetchedSubtitles.origin,
+  sourceRef: fetchedSubtitles.sourceRef,
+  releaseName: fetchedSubtitles.releaseName,
+  format: fetchedSubtitles.format,
+  syncScale: fetchedSubtitles.syncScale,
+  syncOffsetMs: fetchedSubtitles.syncOffsetMs,
+  createdAt: fetchedSubtitles.createdAt,
+}
+
+export function unlinkedSubtitles(db: Db) {
+  return db
+    .select({
+      subtitle: withoutContent,
+      itemId: jfMediaFiles.itemId,
+      remotePath: jfMediaFiles.remotePath,
+      fileName: jfMediaFiles.fileName,
+    })
+    .from(fetchedSubtitles)
+    .innerJoin(jfMediaFiles, and(eq(jfMediaFiles.id, fetchedSubtitles.fileId), isNull(jfMediaFiles.deletedAt)))
+    .leftJoin(
+      jfMediaSubtitles,
+      and(
+        eq(jfMediaSubtitles.storageId, FETCHED_SUBTITLE_STORAGE_ID),
+        eq(jfMediaSubtitles.remoteId, fetchedSubtitles.id),
+        isNull(jfMediaSubtitles.deletedAt),
+      ),
+    )
+    .where(and(liveSubtitle, isNull(jfMediaSubtitles.id)))
+}
+
+function dueVideos(db: Db, now: number) {
+  return videoFilesWithSearch(db, or(isNull(subtitleSearches.id), lte(subtitleSearches.nextSearchAt, now)))
+}
+
+export function dueSubtitleSearches(db: Db, now: number, sources: SQLWrapper) {
+  return db.select({ id: sql<number>`1` }).from(dueVideos(db, now).as('due')).where(exists(sources)).limit(1)
 }
