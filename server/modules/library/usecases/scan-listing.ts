@@ -33,7 +33,7 @@ function changedEntries(entries: ScanIndexEntry[], changes: StorageChange[]) {
     }
     const parent = known.get(change.parentId)
     if (!parent) {
-      if (previous || upserts.has(change.id)) return null
+      if (change.inScope || previous || upserts.has(change.id)) return null
       continue
     }
     if (parent.file || change.folder || !change.file || change.name.includes('/') || upserts.has(change.id)) return null

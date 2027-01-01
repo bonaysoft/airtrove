@@ -1,7 +1,8 @@
 import type { createDb } from '@server/db/client'
-import { downloads, user } from '@server/db/schema'
+import { downloaders, downloads, user } from '@server/db/schema'
 import { FINISHED_DOWNLOAD_STATUSES } from '@shared/downloads'
 import type { LeftOutFile } from '@shared/types/acquisition'
+import { HOSTED_DOWNLOADER_KIND } from '@shared/types/acquisition'
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, notInArray, type SQL, sql } from 'drizzle-orm'
 import type { AdminDownloadFilter, DownloadRecord, DownloadStatus, DownloadsRepo } from '../ports'
 
@@ -78,15 +79,7 @@ export function createDownloadsRepo(db: Db): DownloadsRepo {
       const rows = await db
         .select()
         .from(downloads)
-        .where(
-          and(
-            eq(downloads.downloaderId, downloaderId),
-            eq(downloads.status, 'queued'),
-            eq(downloads.isAutoRouted, true),
-            isNull(downloads.downloaderNodeId),
-            live(),
-          ),
-        )
+        .where(autoRoutedQueue(downloaderId))
         .orderBy(downloads.createdAt, downloads.id)
         .limit(limit)
       return rows.map(mapDownload)
@@ -95,13 +88,7 @@ export function createDownloadsRepo(db: Db): DownloadsRepo {
       const rows = await db
         .select()
         .from(downloads)
-        .where(
-          and(
-            inArray(downloads.status, ['pausing', 'paused']),
-            lt(downloads.suspensionCreatedAt, Date.parse(before)),
-            live(),
-          ),
-        )
+        .where(pausedBefore(Date.parse(before)))
         .orderBy(downloads.suspensionCreatedAt)
         .limit(limit)
       return rows.map(mapDownload)
@@ -405,4 +392,42 @@ function toRow(record: DownloadRecord): typeof downloads.$inferInsert {
     suspensionCreatedAt: msOrNull(record.suspensionCreatedAt),
     cancellationCreatedAt: msOrNull(record.cancellationCreatedAt),
   }
+}
+
+function pausedBefore(before: number) {
+  return and(inArray(downloads.status, ['pausing', 'paused']), lt(downloads.suspensionCreatedAt, before), live())
+}
+
+function autoRoutedQueue(downloaderId?: string) {
+  return and(
+    downloaderId === undefined ? undefined : eq(downloads.downloaderId, downloaderId),
+    eq(downloads.status, 'queued'),
+    eq(downloads.isAutoRouted, true),
+    isNull(downloads.downloaderNodeId),
+    live(),
+  )
+}
+
+export function expiredPauses(db: Db, now: number, pauseLimitMinutes: number) {
+  return db
+    .select({ id: downloads.id })
+    .from(downloads)
+    .where(pausedBefore(now - pauseLimitMinutes * 60_000))
+    .limit(1)
+}
+
+export function queuedHostedDownloads(db: Db) {
+  return db
+    .select({ id: downloads.id })
+    .from(downloads)
+    .innerJoin(downloaders, eq(downloaders.id, downloads.downloaderId))
+    .where(
+      and(
+        autoRoutedQueue(),
+        eq(downloaders.kind, HOSTED_DOWNLOADER_KIND),
+        eq(downloaders.isEnabled, true),
+        isNull(downloaders.deletedAt),
+      ),
+    )
+    .limit(1)
 }

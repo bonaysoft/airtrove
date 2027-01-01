@@ -1,5 +1,5 @@
 import { app } from '@server/app'
-import { createDeps, resolveRuntimeEnv } from '@server/composition'
+import { createDeps, frequentIdleSteps, resolveRuntimeEnv } from '@server/composition'
 import { DownloaderHub } from '@server/durable-objects/downloader-hub'
 import { DriveRelay } from '@server/durable-objects/drive-relay'
 import { LiveHub } from '@server/durable-objects/live-hub'
@@ -44,7 +44,8 @@ export default {
         if (!env) return
         const deps = createDeps(env)
         const frequent = controller.cron === FREQUENT_CRON
-        return runCronTasks(deps, jobHandlers(env, deps), frequent ? 'frequent' : 'maintenance')
+        const idleSteps = frequentIdleSteps(env, env.settings.pauseLimitMinutes)
+        return runCronTasks({ ...deps, idleSteps }, jobHandlers(env, deps), frequent ? 'frequent' : 'maintenance')
       }),
     )
   },

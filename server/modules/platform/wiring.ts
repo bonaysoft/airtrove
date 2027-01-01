@@ -37,3 +37,5 @@ export function createPlatform(
 export { CLOUD_ORIGIN, createCloud, signInstanceProof } from './gateways/cloud'
 export { createGitHubReleases, resetReleaseCache } from './gateways/github-releases'
 export { createLiveHubGateway } from './gateways/live-hub'
+
+export { stalledEvents } from './repos/jobs'

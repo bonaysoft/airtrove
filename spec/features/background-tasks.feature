@@ -28,3 +28,16 @@ Feature: Background tasks
     Given a storage scan that is still marked as running although its worker stopped
     When an administrator starts a scan of that storage or cancels the stopped one
     Then the stopped scan is taken up at once, to go on after a start or to end as canceled after a cancel
+
+  @background-tasks/skip-idle @unit
+  Scenario: Empty scheduled work leaves no run in the task history
+    Given no requests, notifications, subscriptions, downloads, subtitles or artwork due for attention
+    When the half-hourly schedule runs
+    Then those idle tasks create no new runs and periodic health checks still run
+
+  @background-tasks/due-work @unit
+  Scenario: Scheduled work still runs when due
+    Given work due for processing or recovery
+    When the half-hourly schedule runs
+    Then the due work runs and unfinished jobs are still recovered
+    And administrators can still run tasks by hand

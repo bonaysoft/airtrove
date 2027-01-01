@@ -359,3 +359,143 @@ describe('storage scan indexes in D1', () => {
     }
   })
 })
+
+describe('ZPan scans with a D1 index', () => {
+  async function workspace() {
+    await start('initial')
+    const secret = env.connectorCredentialsSecret
+    const credentials = await encryptConnectorPayload(secret, {
+      clientId: 'client',
+      clientSecret: 'secret',
+      refreshToken: 'refresh',
+    })
+    await env.DB.prepare(
+      "UPDATE storages SET kind='zpan', endpoint='https://zpan.test', prefix='Media', credentials_encrypted=? WHERE id='drive'",
+    )
+      .bind(credentials)
+      .run()
+    const deps = { ...createDeps(env), jobQueue: { send: async () => {} } }
+    deps.zpanOAuth!.refresh = async () => ({
+      accessToken: 'access',
+      refreshToken: 'refresh',
+      expiresAt: Date.now() + 900000,
+    })
+    const locate = vi.fn(async () => ({
+      collection: 'movies' as const,
+      items: [{ key: movieKey(1), card: { title: 'Movie' } }],
+    }))
+    deps.mediaKinds = { ...testMediaKinds, library: [{ ...testMediaKinds.video.library, locate }] }
+    const handlers = { storage_scan: (job) => runStorageScanJob(deps, secret, job) } as JobHandlers
+    const file = (id: string) => ({
+      id,
+      name: `${id} (2020).mkv`,
+      parent: 'Media/Movies',
+      dirtype: 0,
+      size: 123,
+      updatedAt: '2026-01-01T00:00:00Z',
+    })
+    const files = [file('One'), file('Two')]
+    const calls: string[] = []
+    const feed = new Map<string, unknown>()
+    let status = 200
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input))
+      const token = url.searchParams.get('pageToken') ?? ''
+      if (url.pathname === '/api/object-changes') {
+        calls.push(`feed:${token}`)
+        if (status !== 200) return new Response(null, { status })
+        return Response.json(feed.get(token) ?? { items: [], nextPageToken: null, nextCheckpoint: 'start' })
+      }
+      const parent = url.searchParams.get('parent')
+      const name = url.searchParams.get('name')
+      calls.push(name ?? parent ?? '')
+      return Response.json({
+        items:
+          parent === 'Media'
+            ? [{ id: 'folder', name: 'Movies', dirtype: 1 }]
+            : [
+                ...files.filter((f) => f.parent === parent && (!name || f.name === name)),
+                ...(parent === 'Media/Movies' && !name && files.some((f) => f.parent === 'Media/Movies/New')
+                  ? [{ id: 'new', name: 'New', dirtype: 1 }]
+                  : []),
+              ],
+        nextPageToken: null,
+      })
+    })
+    async function scan(id: string, mode = 'incremental') {
+      if (id !== 'initial') await start(id)
+      await env.DB.prepare("UPDATE jobs SET status='queued',payload=?,created_at=?,lease_expires_at=NULL WHERE id=?")
+        .bind(JSON.stringify({ storageId: 'drive', mode }), Date.now(), id)
+        .run()
+      calls.length = 0
+      locate.mockClear()
+      await runJob(deps, id, handlers)
+      expect(await deps.jobsRepo.get(id)).toMatchObject({ status: 'succeeded', progress: { lastError: null } })
+      return (await deps.libraryCatalog.filesOf('drive')).map((f) => f.key).sort()
+    }
+    return {
+      file,
+      files,
+      feed,
+      calls,
+      locate,
+      scan,
+      request,
+      fail: (code: number) => {
+        status = code
+      },
+    }
+  }
+
+  it('replays paginated updates and additions once', async () => {
+    const { file, files, feed, calls, locate, scan, request } = await workspace()
+    try {
+      expect(await scan('initial')).toHaveLength(2)
+      expect(calls).toEqual(['feed:', 'Media', 'Media/Movies'])
+      files[0]!.updatedAt = '2026-01-02T00:00:00Z'
+      files.push(file('Three'))
+      const change = ({ id, name, parent }: (typeof files)[number]) => ({
+        id,
+        revision: '2',
+        object: { name, parent, kind: 'file' },
+      })
+      feed.set('start', { items: [change(files[0]!)], nextPageToken: 'continue', nextCheckpoint: null })
+      feed.set('continue', { items: files.map(change), nextPageToken: null, nextCheckpoint: 'end' })
+      expect(await scan('second')).toEqual(files.map((f) => `${f.parent}/${f.name}`).sort())
+      expect(calls).toEqual(['feed:start', 'feed:continue', ...files.map((f) => f.name)])
+      expect(locate).toHaveBeenCalledTimes(2)
+      feed.set('end', { items: [], nextPageToken: null, nextCheckpoint: 'third' })
+      expect(await scan('third')).toHaveLength(3)
+      expect(calls).toEqual(['feed:end'])
+      expect(locate).not.toHaveBeenCalled()
+      const moved = file('Four')
+      moved.parent = 'Media/Movies/New'
+      feed.set('third', { items: [change(moved)], nextPageToken: null, nextCheckpoint: 'fourth' })
+      files.push(moved)
+      expect(await scan('fourth')).toContain(`${moved.parent}/${moved.name}`)
+      expect(calls).toContain('Media')
+    } finally {
+      request.mockRestore()
+    }
+  })
+
+  it('walks again after expiry, without a feed and on demand', async () => {
+    const { files, calls, scan, request, fail } = await workspace()
+    try {
+      await scan('initial')
+      files.pop()
+      fail(410)
+      expect(await scan('expired')).toHaveLength(1)
+      expect(calls).toEqual(['feed:start', 'feed:', 'Media', 'Media/Movies'])
+      fail(404)
+      await scan('unsupported')
+      expect(calls).toEqual(['feed:', 'Media', 'Media/Movies'])
+      fail(200)
+      await scan('rebuilt')
+      await scan('forced', 'full')
+      expect(calls).toEqual(['feed:', 'Media', 'Media/Movies'])
+    } finally {
+      request.mockRestore()
+    }
+  })
+})

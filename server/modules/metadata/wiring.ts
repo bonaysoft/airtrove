@@ -81,3 +81,5 @@ export function createMetadata(
     animeEpisodes: createAniZipEpisodes(transport),
   }
 }
+
+export { availableSubtitleSources } from './repos/metadata-sources'

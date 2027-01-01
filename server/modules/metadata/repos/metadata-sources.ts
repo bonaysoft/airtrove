@@ -4,7 +4,7 @@ import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import type { SecretSealer } from '@server/modules/platform'
 import { STORED_METADATA_ADDON_IDS } from '@shared/metadata-sources'
 import type { MediaSourceConnection, MediaSourceInput, MediaSourceKind, SubtitleSourceId } from '@shared/types/metadata'
-import { and, asc, eq, isNull, lt, or, sql } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
 import type {
   MediaSourceRecord,
   MediaSourcesRepo,
@@ -248,4 +248,24 @@ function createSubtitleSettingsRepo(db: Db, sealer: SecretSealer): SubtitleSetti
         .where(and(eq(metadataSources.role, 'subtitles'), eq(metadataSources.provider, id), live))
     },
   }
+}
+
+export function availableSubtitleSources(db: Db, now: number) {
+  return db
+    .select({ id: metadataSources.id })
+    .from(metadataSources)
+    .where(
+      and(
+        live,
+        eq(metadataSources.role, 'subtitles'),
+        eq(metadataSources.isEnabled, true),
+        isNotNull(metadataSources.credentialsEncrypted),
+        or(
+          ne(metadataSources.healthStatus, 'quota'),
+          isNull(metadataSources.healthRetryAt),
+          lte(metadataSources.healthRetryAt, now),
+        ),
+      ),
+    )
+    .limit(1)
 }
