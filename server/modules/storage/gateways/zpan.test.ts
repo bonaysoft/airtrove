@@ -352,7 +352,7 @@ describe('ZPan change history', () => {
       nextCheckpoint: 'end',
     })
   }
-  it('looks up one changed file with the same version as a walk [spec: storages/zpan-incremental]', async () => {
+  it('looks up one changed file with the same version as a walk [spec: zpan-scans/incremental]', async () => {
     const calls: URL[] = []
     const gateway = createZpanStorageGateway(async (input) => {
       const url = new URL(String(input))
@@ -376,6 +376,29 @@ describe('ZPan change history', () => {
     expect(calls[2]!.searchParams.get('parent')).toBe(object.parent)
     expect(calls[2]!.searchParams.get('name')).toBe(object.name)
   })
+  it('follows the checkpoint across pages and looks up each object only once', async () => {
+    const requests: (string | null)[] = []
+    const gateway = createZpanStorageGateway(async (input) => {
+      const url = new URL(String(input))
+      const cursor = url.searchParams.get('pageToken')
+      requests.push(cursor)
+      if (url.pathname === '/api/objects') return Response.json({ items: [metadata] })
+      if (!cursor) return Response.json({ items: [], nextPageToken: null, nextCheckpoint: 'first' })
+      if (cursor === 'first')
+        return Response.json({
+          items: [{ id: 'a', revision: 'old', object: null }],
+          nextPageToken: 'second',
+          nextCheckpoint: null,
+        })
+      return page(object)
+    })
+    const checkpoint = await gateway.startChanges!(baseConfig, root)
+    expect(await gateway.readChanges!(baseConfig, root, checkpoint)).toMatchObject({
+      checkpoint: 'end',
+      changes: [{ id: 'a', removed: false }],
+    })
+    expect(requests).toEqual([null, 'first', 'second', null])
+  })
   it('treats a move beyond the prefix as a possible removal without reading the destination', async () => {
     const request = vi.fn(async () => page({ ...object, parent: 'media-other' }))
     const gateway = createZpanStorageGateway(request)
@@ -385,7 +408,7 @@ describe('ZPan change history', () => {
     })
     expect(request).toHaveBeenCalledOnce()
   })
-  it.each([404, 403, 410, 501])('requests a walk on HTTP %i [spec: storages/zpan-rescan]', async (status) => {
+  it.each([404, 403, 410, 501])('requests a walk on HTTP %i [spec: zpan-scans/rescan]', async (status) => {
     const gateway = createZpanStorageGateway(async () => new Response(null, { status }))
     expect(await gateway.readChanges!(baseConfig, root, 'start')).toBeNull()
     expect(await gateway.startChanges!(baseConfig, root)).toBe('')
